@@ -18,13 +18,15 @@ use crate::store::{self, SecretStore, TOKEN_NAME};
 pub const PAPERS_TARGET: (&str, &str, &str) = ("jsglazer", "papers", "main");
 
 pub struct AppState {
-    pub scope: Mutex<Option<ProjectScope>>,
+    /// Every open project folder, keyed by its canonical root (`ProjectInfo.root`).
+    pub scopes: Mutex<BTreeMap<String, ProjectScope>>,
     /// std::fs on macOS; NSFileCoordinator-backed store on iOS (swapped in at setup).
     pub files: std::sync::RwLock<Arc<dyn FileStore>>,
     pub secrets: Arc<dyn SecretStore>,
     pub http: reqwest::Client,
     #[cfg(target_os = "macos")]
-    pub watcher: Mutex<Option<crate::watcher::mac::ProjectWatcher>>,
+    /// One file watcher per open project, keyed like `scopes`.
+    pub watchers: Mutex<BTreeMap<String, crate::watcher::mac::ProjectWatcher>>,
     /// Watches `<config>/themes` for user.css hot reload.
     #[cfg(target_os = "macos")]
     pub theme_watcher: Mutex<Option<crate::watcher::mac::ProjectWatcher>>,
@@ -49,11 +51,13 @@ impl AppState {
         }
     }
 
-    fn scope(&self) -> AppResult<ProjectScope> {
-        self.scope
+    /// The open project whose root is `project` (as returned by `open_project`).
+    fn scope(&self, project: &str) -> AppResult<ProjectScope> {
+        self.scopes
             .lock()
             .map_err(|_| AppError::NoProject)?
-            .clone()
+            .get(project)
+            .cloned()
             .ok_or(AppError::NoProject)
     }
 }
@@ -86,11 +90,19 @@ pub async fn open_project(
 ) -> AppResult<ProjectInfo> {
     let scope = ProjectScope::new(PathBuf::from(&path))?;
     let root = scope.root().to_path_buf();
+    let key = root.display().to_string();
     #[cfg(target_os = "macos")]
     {
-        let w = crate::watcher::mac::watch(app.clone(), &root)?;
-        if let Ok(mut g) = state.watcher.lock() {
-            *g = Some(w);
+        let fresh = state
+            .watchers
+            .lock()
+            .map(|g| !g.contains_key(&key))
+            .unwrap_or(true);
+        if fresh {
+            let w = crate::watcher::mac::watch(app.clone(), &root, key.clone())?;
+            if let Ok(mut g) = state.watchers.lock() {
+                g.insert(key.clone(), w);
+            }
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -100,8 +112,8 @@ pub async fn open_project(
         .as_ref()
         .and_then(|v| root.strip_prefix(v).ok())
         .map(|r| r.to_string_lossy().replace('\\', "/"));
-    if let Ok(mut g) = state.scope.lock() {
-        *g = Some(scope);
+    if let Ok(mut g) = state.scopes.lock() {
+        g.insert(key, scope);
     }
     Ok(ProjectInfo {
         name: root
@@ -114,9 +126,22 @@ pub async fn open_project(
     })
 }
 
+/// Forget a project folder (its last tab closed): drops its scope and watcher.
 #[tauri::command]
-pub async fn list_files(state: State<'_, AppState>) -> AppResult<Vec<String>> {
-    let scope = state.scope()?;
+pub async fn close_project(state: State<'_, AppState>, project: String) -> AppResult<()> {
+    if let Ok(mut g) = state.scopes.lock() {
+        g.remove(&project);
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(mut g) = state.watchers.lock() {
+        g.remove(&project);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_files(state: State<'_, AppState>, project: String) -> AppResult<Vec<String>> {
+    let scope = state.scope(&project)?;
     let files = state.files().list(scope.root())?;
     Ok(files.iter().filter_map(|p| scope.relative(p)).collect())
 }
@@ -128,15 +153,23 @@ pub struct ReadResult {
 }
 
 #[tauri::command]
-pub async fn read_file(state: State<'_, AppState>, path: String) -> AppResult<ReadResult> {
-    let abs = state.scope()?.resolve(&path)?;
+pub async fn read_file(
+    state: State<'_, AppState>,
+    project: String,
+    path: String,
+) -> AppResult<ReadResult> {
+    let abs = state.scope(&project)?.resolve(&path)?;
     let (text, stamp) = fsguard::read_text(state.files().as_ref(), &abs)?;
     Ok(ReadResult { text, stamp })
 }
 
 #[tauri::command]
-pub async fn read_bytes(state: State<'_, AppState>, path: String) -> AppResult<Response> {
-    let abs = state.scope()?.resolve(&path)?;
+pub async fn read_bytes(
+    state: State<'_, AppState>,
+    project: String,
+    path: String,
+) -> AppResult<Response> {
+    let abs = state.scope(&project)?.resolve(&path)?;
     let bytes = state
         .files()
         .read(&abs)?
@@ -145,8 +178,12 @@ pub async fn read_bytes(state: State<'_, AppState>, path: String) -> AppResult<R
 }
 
 #[tauri::command]
-pub async fn stat_file(state: State<'_, AppState>, path: String) -> AppResult<Option<FileStamp>> {
-    let abs = state.scope()?.resolve(&path)?;
+pub async fn stat_file(
+    state: State<'_, AppState>,
+    project: String,
+    path: String,
+) -> AppResult<Option<FileStamp>> {
+    let abs = state.scope(&project)?.resolve(&path)?;
     fsguard::stamp_of(state.files().as_ref(), &abs)
 }
 
@@ -154,11 +191,12 @@ pub async fn stat_file(state: State<'_, AppState>, path: String) -> AppResult<Op
 #[tauri::command]
 pub async fn save_file(
     state: State<'_, AppState>,
+    project: String,
     path: String,
     text: String,
     expected: Option<FileStamp>,
 ) -> AppResult<FileStamp> {
-    let abs = state.scope()?.resolve(&path)?;
+    let abs = state.scope(&project)?.resolve(&path)?;
     fsguard::save_guarded(state.files().as_ref(), &abs, &text, expected.as_ref())
 }
 
@@ -166,13 +204,14 @@ pub async fn save_file(
 pub async fn compile(
     app: AppHandle,
     state: State<'_, AppState>,
+    project: String,
     root: String,
     engine: crate::latexmk::Engine,
     latexmk_path: Option<String>,
 ) -> AppResult<crate::latexmk::CompileOutcome> {
     #[cfg(target_os = "macos")]
     {
-        let abs = state.scope()?.resolve(&root)?;
+        let abs = state.scope(&project)?.resolve(&root)?;
         let cache = app.path().cache_dir().map_err(|e| AppError::Io {
             message: e.to_string(),
         })?;
@@ -194,7 +233,7 @@ pub async fn compile(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, state, root, engine, latexmk_path);
+        let _ = (app, state, project, root, engine, latexmk_path);
         Err(AppError::NotSupported {
             message: "PDF compile is macOS-only".into(),
         })
@@ -237,9 +276,10 @@ pub async fn read_synctex(app: AppHandle, path: String) -> AppResult<Response> {
 pub async fn cached_synctex(
     app: AppHandle,
     state: State<'_, AppState>,
+    project: String,
     root: String,
 ) -> AppResult<Option<String>> {
-    let abs = state.scope()?.resolve(&root)?;
+    let abs = state.scope(&project)?.resolve(&root)?;
     let cache = app.path().cache_dir().map_err(|e| AppError::Io {
         message: e.to_string(),
     })?;
@@ -257,11 +297,12 @@ pub struct PushEntry {
 pub async fn push_review(
     app: AppHandle,
     state: State<'_, AppState>,
+    project: String,
     entries: Vec<PushEntry>,
     message: String,
     allow_untracked: bool,
 ) -> AppResult<PushOutcome> {
-    let scope = state.scope()?;
+    let scope = state.scope(&project)?;
     let token = state.secrets.get(TOKEN_NAME)?.ok_or(AppError::NoToken)?;
     let mut files = Vec::with_capacity(entries.len());
     for e in &entries {
@@ -537,9 +578,11 @@ pub fn platform() -> PlatformInfo {
 }
 
 /// Commands registered with the app (also the ACL list in build.rs).
-pub const COMMANDS: [&str; 32] = [
+pub const COMMANDS: [&str; 34] = [
     "platform",
     "open_project",
+    "close_project",
+    "pick_open_paths",
     "list_files",
     "read_file",
     "read_bytes",
@@ -713,6 +756,59 @@ pub fn resolve_open_paths(paths: Vec<String>) -> Vec<OpenRequest> {
     paths
         .iter()
         .filter_map(|p| open_request(std::path::Path::new(p)))
+        .collect()
+}
+
+/// File ▸ Open File… (macOS): one native panel that accepts files and folders,
+/// several at once. Returns the chosen absolute paths (empty when cancelled);
+/// `resolve_open_paths` turns them into open requests.
+#[tauri::command]
+pub async fn pick_open_paths(app: AppHandle) -> AppResult<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(run_open_panel());
+        })
+        .map_err(|e| AppError::Io {
+            message: e.to_string(),
+        })?;
+        rx.await.map_err(|e| AppError::Io {
+            message: e.to_string(),
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err(AppError::NotSupported {
+            message: "the file-or-folder panel is macOS-only".into(),
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_open_panel() -> Vec<String> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
+    use objc2_foundation::NSString;
+    // run_on_main_thread guarantees the main thread; bail out rather than panic otherwise
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Vec::new();
+    };
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(true);
+    panel.setCanChooseDirectories(true);
+    panel.setAllowsMultipleSelection(true);
+    panel.setMessage(Some(&NSString::from_str(
+        "Open .tex/.bib files, or a project folder",
+    )));
+    if panel.runModal() != NSModalResponseOK {
+        return Vec::new();
+    }
+    panel
+        .URLs()
+        .iter()
+        .filter_map(|u| u.path().map(|p| p.to_string()))
         .collect()
 }
 

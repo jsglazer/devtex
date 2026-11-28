@@ -111,20 +111,34 @@ export interface DevStyleFolder {
 }
 
 export interface Shell {
-  fs: ProjectFileSystem;
+  /** File access for one open project (`project` is its `ProjectInfo.root`). */
+  fsFor(project: string): ProjectFileSystem;
   bbtTransport: JsonRpcTransport;
   platform(): Promise<PlatformInfo>;
   /** Folder picker: dialog on macOS, UIDocumentPicker + persisted bookmark on iOS. */
   pickFolder(): Promise<string | null>;
   /** iOS cold launch: the vault folder restored from its bookmark (null elsewhere or when none). */
   restoreVault(): Promise<string | null>;
+  /** Open (or re-open) a project folder; several can be open at once. */
   openProject(path: string): Promise<ProjectInfo>;
-  compile(root: string, engine: Engine, latexmkPath: string): Promise<CompileOutcome>;
+  /** Forget an open project (its last tab closed): drops its scope and file watcher. */
+  closeProject(project: string): Promise<void>;
+  compile(
+    project: string,
+    root: string,
+    engine: Engine,
+    latexmkPath: string,
+  ): Promise<CompileOutcome>;
   cancelCompile(): Promise<void>;
   readSynctex(path: string): Promise<Uint8Array>;
   /** Cached SyncTeX path for the root's existing PDF (from an earlier compile), or null. */
-  cachedSynctex(root: string): Promise<string | null>;
-  push(entries: PushRequestEntry[], message: string, allowUntracked: boolean): Promise<PushOutcome>;
+  cachedSynctex(project: string, root: string): Promise<string | null>;
+  push(
+    project: string,
+    entries: PushRequestEntry[],
+    message: string,
+    allowUntracked: boolean,
+  ): Promise<PushOutcome>;
   hasToken(): Promise<boolean>;
   setToken(token: string): Promise<void>;
   readConfig(name: string): Promise<string | null>;
@@ -152,11 +166,12 @@ export interface Shell {
   setStyleProfileCheck(id: string): Promise<void>;
   /** Replace View ▸ Style Profile's entries with `items` (light and dark in one list), checking `checked`. No-op without an app menu. */
   setStyleProfileMenu(items: { id: string; label: string }[], checked: string): Promise<void>;
-  /** File ▸ Open File…: native multi-file picker (macOS); null when unsupported. */
+  /** File ▸ Open File…: native picker for files and folders, several at once (macOS); null when unsupported. */
   pickFiles(): Promise<string[] | null>;
   /** Open requests (project folder + file) for paths picked in Open File…. */
   resolveOpenPaths(paths: string[]): Promise<OpenRequest[]>;
-  onFsChanged(cb: (paths: string[]) => void): Promise<() => void>;
+  /** A watched project's files changed (`paths` project-relative; "*" = rescan everything). */
+  onFsChanged(cb: (project: string, paths: string[]) => void): Promise<() => void>;
   onMenu(cb: (command: string) => void): Promise<() => void>;
   /** Finder handed over files/folders; call `takeOpenedPaths` to get them. */
   onOpenFiles(cb: () => void): Promise<() => void>;

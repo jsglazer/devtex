@@ -28,6 +28,10 @@ tokio = { version = "1", features = ["time", "sync", "rt", "macros"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 notify = "9"
 notify-debouncer-mini = "0.8"
+# File ▸ Open File…: one NSOpenPanel that accepts files and folders (already in the tree via rfd)
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = "3.7"

@@ -152,13 +152,15 @@ export function renderTabs(
   dirty: (f: string) => boolean,
   onPick: (f: string) => void,
   onClose: (f: string) => void,
+  /** Tab text (default: the file name). */
+  label: (f: string) => string = (f) => f.split('/').pop() ?? f,
 ): void {
   container.replaceChildren(
     ...files.map((f) => {
       const name = el(
         'button',
         { class: 'dt-tab-name', title: f },
-        `${f.split('/').pop() ?? f}${dirty(f) ? ' ●' : ''}`,
+        `${label(f)}${dirty(f) ? ' ●' : ''}`,
       );
       name.addEventListener('click', () => onPick(f));
       const close = el(

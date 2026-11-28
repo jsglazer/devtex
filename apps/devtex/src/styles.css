@@ -216,6 +216,16 @@
   #status-hud {
     font-variant-numeric: tabular-nums;
   }
+  /* error count, then the app version, at the right end of the status bar */
+  .dt-status-end {
+    display: flex;
+    gap: 12px;
+  }
+  #status-version {
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .dt-pane-title {
     font-weight: 600;
     padding: 6px 10px;

@@ -123,17 +123,13 @@ pub fn menu_spec() -> Vec<Submenu> {
         Submenu {
             title: "File",
             items: vec![
-                cmd(
-                    "file.openProject",
-                    "Open Project Folder…",
-                    Some("CmdOrCtrl+Alt+O"),
-                ),
+                // Open File… takes files and folders (pick_open_paths)
+                cmd("file.openFile", "Open File…", Some("CmdOrCtrl+O")),
                 cmd(
                     "file.openRecent",
-                    "Open Recent Project…",
+                    "Open Recent File…",
                     Some("CmdOrCtrl+Shift+O"),
                 ),
-                cmd("file.openFile", "Open File…", Some("CmdOrCtrl+O")),
                 cmd("file.quickOpen", "Go to File…", Some("CmdOrCtrl+P")),
                 cmd("file.save", "Save", Some("CmdOrCtrl+S")),
                 Item::Separator,

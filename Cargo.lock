@@ -614,12 +614,15 @@ dependencies = [
 
 [[package]]
 name = "devtex"
-version = "1.0.10"
+version = "1.0.11"
 dependencies = [
  "base64 0.23.1",
  "mockito",
  "notify",
  "notify-debouncer-mini",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "reqwest",
  "security-framework",
  "serde",

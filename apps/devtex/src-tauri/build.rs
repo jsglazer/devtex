@@ -3,6 +3,8 @@
 const COMMANDS: &[&str] = &[
     "platform",
     "open_project",
+    "close_project",
+    "pick_open_paths",
     "list_files",
     "read_file",
     "read_bytes",

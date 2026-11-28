@@ -235,11 +235,11 @@ export class PreviewPane {
   }
 
   /**
-   * Scroll-lock: align the preview with editor line `line` (fractional; the
-   * part after the point is the position inside that line) at the top of the
-   * pane, interpolating inside the block that holds it. Instant, no highlight.
+   * Scroll-lock: put editor line `line` (fractional; the part after the point
+   * is the position inside that line) at the vertical centre of the pane,
+   * interpolating inside the block that holds it. Instant, no highlight.
    */
-  scrollToLine(file: string, line: number): void {
+  centerOnLine(file: string, line: number): void {
     const whole = Math.floor(line);
     const span = findBlockForLine(this.spans, file, whole);
     const block = span ? this.blocks.get(span.id) : undefined;
@@ -248,16 +248,16 @@ export class PreviewPane {
     const frac = Math.min(1, Math.max(0, (line - span.startLine) / lines));
     const c = this.opts.container;
     const top = block.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop;
-    c.scrollTop = Math.max(0, top + frac * block.offsetHeight - 16);
+    c.scrollTop = Math.max(0, top + frac * block.offsetHeight - c.clientHeight / 2);
   }
 
   /**
-   * Scroll Lock, Preview -> editor: the source position at the top of the
-   * pane (the inverse of scrollToLine), or null before anything rendered.
+   * Scroll Lock, Preview -> editor: the source position at the vertical centre
+   * of the pane (the inverse of centerOnLine), or null before anything rendered.
    */
-  topSource(): { file: string; line: number } | null {
+  centerSource(): { file: string; line: number } | null {
     const c = this.opts.container;
-    const edge = c.getBoundingClientRect().top + 16;
+    const edge = c.getBoundingClientRect().top + c.clientHeight / 2;
     for (const span of this.spans) {
       const block = this.blocks.get(span.id);
       if (!block || block.offsetHeight === 0) continue;

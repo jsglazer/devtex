@@ -33,6 +33,7 @@ import {
   type KeyBinding,
   type LogEntry,
   type PaletteGroup,
+  type ProjectFileSystem,
   type Settings,
   type SyntaxDefinition,
   type Toolbar,
@@ -45,7 +46,7 @@ import type {
   ProjectInfo,
   Shell,
 } from '../shell/types.js';
-import { planOpen } from './finder-open.js';
+import { planOpen, relativeTo } from './finder-open.js';
 import { errorText } from '../shell/types.js';
 import { CommandRegistry } from './commands.js';
 import { CM_COMMANDS, SourceEditor } from './editor.js';
@@ -98,6 +99,41 @@ const APPEARANCE_POLL_MS = 5000;
 /** After one side of a Scroll Lock pair scrolls the other, ignore the echo for this long. */
 const SCROLL_ECHO_MS = 150;
 
+/** One open project folder. Several can be open at once; tabs from all of them share the tab bar. */
+interface OpenProject {
+  info: ProjectInfo;
+  fs: ProjectFileSystem;
+  session: ProjectSession;
+  /** latexmk log entries from this project's last compile. */
+  logEntries: LogEntry[];
+}
+
+/** Tab and editor key of a project file: its absolute path. */
+function keyOf(root: string, rel: string): string {
+  return `${root}/${rel}`;
+}
+
+function baseName(path: string): string {
+  return (
+    path
+      .split('/')
+      .filter((x) => x !== '')
+      .pop() ?? path
+  );
+}
+
+/** Stands in while no project is open: no files. */
+const EMPTY_FS: ProjectFileSystem = {
+  list: () => Promise.resolve([]),
+  read: (path) => Promise.reject(new Error(`No project is open (${path}).`)),
+  readBytes: (path) => Promise.reject(new Error(`No project is open (${path}).`)),
+  stat: () => Promise.resolve(null),
+  saveGuarded: (path) => Promise.reject(new Error(`No project is open (${path}).`)),
+};
+
+/** The version shown at the right end of the status bar (from package.json, via Vite). */
+const APP_VERSION = typeof __DEVTEX_VERSION__ === 'string' ? __DEVTEX_VERSION__ : '';
+
 export class App {
   private platform: PlatformInfo = {
     os: 'other',
@@ -105,8 +141,12 @@ export class App {
     canWatch: false,
     hasZotero: false,
   };
-  private project: ProjectInfo | null = null;
-  private session: ProjectSession;
+  /** Every open project folder, keyed by its root (ProjectInfo.root). */
+  private readonly projects = new Map<string, OpenProject>();
+  /** The active tab's project (null before anything is open). */
+  private active: OpenProject | null = null;
+  /** Session used while no project is open (no files). */
+  private readonly noSession: ProjectSession;
   private editor!: SourceEditor;
   private preview!: PreviewPane;
   private pdf!: PdfPane;
@@ -118,7 +158,6 @@ export class App {
   private configErrors: string[] = [];
   private toolbarsHidden = false;
   private root = '';
-  private logEntries: LogEntry[] = [];
   private bbt: BetterBibTexClient;
   private bbtReady = false;
   private readonly bbtSeen = new Map<string, BbtItem>();
@@ -127,7 +166,7 @@ export class App {
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private outlineTimer: ReturnType<typeof setTimeout> | null = null;
   private compiling = false;
-  /** Recently opened project folders, newest first (recent.json, macOS only). */
+  /** Recently opened files, newest first (recent.json, macOS only; older entries may be folders). */
   private recent: string[] = [];
   /** Serializes Finder open requests so overlapping events don't race openProject. */
   private finderQueue: Promise<void> = Promise.resolve();
@@ -138,7 +177,7 @@ export class App {
   /** Scroll Lock echo suppression (performance.now() deadlines). */
   private ignoreEditorScrollUntil = 0;
   private ignoreRightScrollUntil = 0;
-  /** Files shown as tabs (every project file is still loaded for the preview). */
+  /** Tabs, as absolute paths (every project file is still loaded for the preview). */
   private readonly tabs = new OpenFiles();
   private profiles!: ProfileManager;
   /** DevStyle's shared folder (null without one, e.g. on iOS). */
@@ -157,22 +196,65 @@ export class App {
   );
 
   constructor(private readonly shell: Shell) {
-    this.session = new ProjectSession(
-      shell.fs,
-      {
-        conflict: (path, diff) => conflictDialog(path, diff),
-        notice: (t) => notice(t),
-      },
-      {
-        reloaded: (path, text) => this.editor.replaceText(path, text),
-        changed: () => this.projectChanged(),
-      },
+    this.noSession = new ProjectSession(
+      EMPTY_FS,
+      { conflict: () => Promise.resolve('keepMine'), notice: (t) => notice(t) },
+      { reloaded: () => undefined, changed: () => undefined },
     );
     this.bbt = new BetterBibTexClient(shell.bbtTransport, {
       now: () => performance.now(),
       schedule: (fn, ms) => setTimeout(fn, ms),
       cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     });
+  }
+
+  private get project(): ProjectInfo | null {
+    return this.active?.info ?? null;
+  }
+
+  /** The active project's session (an empty one while nothing is open). */
+  private get session(): ProjectSession {
+    return this.active?.session ?? this.noSession;
+  }
+
+  private get logEntries(): LogEntry[] {
+    return this.active?.logEntries ?? [];
+  }
+
+  /** Project-relative path of the file in the editor ('' when none). */
+  private get cur(): string {
+    return this.locate(this.editor.path)?.rel ?? '';
+  }
+
+  /** The open project holding tab `key` (the deepest one when projects nest), with its relative path. */
+  private locate(key: string): { project: OpenProject; rel: string } | null {
+    let best: { project: OpenProject; rel: string } | null = null;
+    for (const p of this.projects.values()) {
+      const rel = relativeTo(p.info.root, key);
+      if (rel === null || !p.session.buffers.has(rel)) continue;
+      if (best === null || p.info.root.length > best.project.info.root.length)
+        best = { project: p, rel };
+    }
+    return best;
+  }
+
+  private makeProject(info: ProjectInfo): OpenProject {
+    const fs = this.shell.fsFor(info.root);
+    const session = new ProjectSession(
+      fs,
+      {
+        conflict: (path, diff) => conflictDialog(path, diff),
+        notice: (t) => notice(t),
+      },
+      {
+        reloaded: (path, text) => this.editor.replaceText(keyOf(info.root, path), text),
+        changed: () => {
+          if (this.active?.info.root === info.root) this.projectChanged();
+          else this.renderTabsSoon(); // dirty markers of its tabs
+        },
+      },
+    );
+    return { info, fs, session, logEntries: [] };
   }
 
   private readonly knowledge: ProjectKnowledge = {
@@ -301,23 +383,19 @@ export class App {
       const profile = styleProfileFromCommand(id);
       if (profile !== null) void this.pickProfile(profile);
     });
-    await this.shell.onFsChanged((paths) => {
-      void this.session.checkExternal(paths);
-      void this.checkPdf(paths);
+    await this.shell.onFsChanged((project, paths) => {
+      const p = this.projects.get(project);
+      if (p === undefined) return;
+      void p.session.checkExternal(paths);
+      if (p === this.active) void this.checkPdf(paths);
     });
     // foreground check (both platforms) and iOS polling
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.project) {
-        void this.session.checkExternal();
-        void this.checkPdf();
-      }
+      if (document.visibilityState === 'visible') this.checkAllExternal();
     });
     if (this.platform.os === 'ios') {
       setInterval(() => {
-        if (document.visibilityState === 'visible' && this.project) {
-          void this.session.checkExternal();
-          void this.checkPdf();
-        }
+        if (document.visibilityState === 'visible') this.checkAllExternal();
       }, IOS_POLL_MS);
       const acc = $('accessory');
       acc.hidden = false;
@@ -334,8 +412,9 @@ export class App {
     this.setStatus(
       this.platform.os === 'ios'
         ? 'Open your vault folder to begin.'
-        : 'Open a file (⌘O) or a project folder (File ▸ Open Project Folder…, ⌥⌘O).',
+        : 'Open a file or a project folder (File ▸ Open File…, ⌘O).',
     );
+    $('status-version').textContent = APP_VERSION === '' ? '' : `v${APP_VERSION}`;
     this.renderProblems();
     if (this.platform.os === 'ios') {
       // the plugin already restored and started access in load(); open that vault folder
@@ -565,45 +644,74 @@ export class App {
 
   // ---------- project ----------
 
-  /** Open a project folder; `file` (project-relative) is the tab to show, else the main document. */
-  async openProject(path?: string, file?: string): Promise<void> {
+  /**
+   * Open a project folder, or switch to it when it is already open (its
+   * unsaved edits are kept), and show `file` (project-relative), else its
+   * main document. Returns the project, or null when it could not be opened.
+   */
+  async openProject(path?: string, file?: string): Promise<OpenProject | null> {
     const chosen = path ?? (await this.shell.pickFolder());
-    if (chosen === null) return;
-    if (this.project && this.session.dirtyPaths().length > 0) {
-      const ok = await confirmDialog(
-        'Unsaved changes',
-        'Save changes before opening another project?',
-        'Save',
-        'Cancel',
-      );
-      if (!ok) return;
-      await this.session.saveAll();
+    if (chosen === null) return null;
+    let p = this.projects.get(chosen) ?? null;
+    if (p === null) {
+      let info: ProjectInfo;
+      try {
+        info = await this.shell.openProject(chosen);
+      } catch (e) {
+        notice(errorText(e));
+        return null;
+      }
+      p = this.projects.get(info.root) ?? null;
+      if (p === null) {
+        const fresh = this.makeProject(info);
+        try {
+          await fresh.session.load();
+        } catch (e) {
+          notice(errorText(e));
+          await this.shell.closeProject(info.root).catch(() => undefined);
+          return null;
+        }
+        this.projects.set(info.root, fresh);
+        p = fresh;
+      }
     }
-    try {
-      this.project = await this.shell.openProject(chosen);
-    } catch (e) {
-      notice(errorText(e));
-      if (this.recent.includes(chosen)) await this.saveRecent(removeRecent(this.recent, chosen));
-      return;
-    }
-    if (this.platform.os !== 'ios')
-      await this.saveRecent(addRecent(this.recent, this.project.root));
-    this.preview.reset();
-    this.tabs.clear();
-    await this.session.load();
-    const tex = this.session.texPaths();
-    const main = tex.find((p) => this.session.rootFor(p).source === 'self') ?? tex[0];
-    const first = file !== undefined && this.session.buffers.has(file) ? file : main;
+    const s = p.session;
+    const tex = s.texPaths();
+    const main = tex.find((f) => s.rootFor(f).source === 'self') ?? tex[0];
+    const first = file !== undefined && s.buffers.has(file) ? file : main;
     if (first === undefined) {
-      notice('No .tex files in this folder.');
+      notice(`No .tex files in ${p.info.name}.`);
+      if (this.active === null) {
+        this.active = p; // keep it for Go to File… (e.g. the iOS vault folder)
+        this.setStatus(this.projectStatus(p.info));
+      } else await this.maybeCloseProject(p);
       this.renderTabs();
-      return;
+      return p;
     }
-    this.openFile(first);
-    void this.loadExistingPdf(); // never block opening on PDF rendering
-    this.setStatus(
-      `${this.project.name}${this.project.vaultRoot === null ? '' : ` — vault: ${this.project.vaultRelative === '' ? '/' : this.project.vaultRelative}`}`,
-    );
+    this.openFile(keyOf(p.info.root, first));
+    return p;
+  }
+
+  private projectStatus(info: ProjectInfo): string {
+    return `${info.name}${info.vaultRoot === null ? '' : ` — vault: ${info.vaultRelative === '' ? '/' : info.vaultRelative}`}`;
+  }
+
+  /** Re-stamp every open project's files (app foreground, iOS poll). */
+  private checkAllExternal(): void {
+    for (const p of this.projects.values()) void p.session.checkExternal();
+    if (this.active !== null) void this.checkPdf();
+  }
+
+  /**
+   * Forget a project whose last tab closed, unless it is the only project
+   * open (Go to File… keeps working on it).
+   */
+  private async maybeCloseProject(p: OpenProject): Promise<void> {
+    if (this.projects.size <= 1) return;
+    if (this.tabs.list.some((k) => this.locate(k)?.project === p)) return;
+    this.projects.delete(p.info.root);
+    if (this.active === p) this.active = this.projects.values().next().value ?? null;
+    await this.shell.closeProject(p.info.root).catch(() => undefined);
   }
 
   private drainFinderOpens(): void {
@@ -614,23 +722,33 @@ export class App {
       .catch((e: unknown) => notice(errorText(e)));
   }
 
+  /** Open a file or folder (Finder, Open File…, Open Recent File…) in its project. */
   private async openFromFinder(req: OpenRequest): Promise<void> {
-    const plan = planOpen(req, this.project?.root ?? null);
-    if (plan.project !== null && plan.project !== this.project?.root) {
-      await this.openProject(plan.project, plan.file ?? undefined);
-      if (this.project?.root !== plan.project) return; // cancelled (unsaved changes) or failed
-    }
-    if (plan.file === null) return;
-    if (this.session.buffers.has(plan.file)) this.openFile(plan.file);
-    else notice(`DevTex can't open ${plan.file} here.`);
+    const plan = planOpen(req, [...this.projects.keys()]);
+    const p = await this.openProject(plan.project, plan.file ?? undefined);
+    if (p === null || plan.file === null) return;
+    if (!p.session.buffers.has(plan.file)) notice(`DevTex can't open ${plan.file} here.`);
   }
 
-  openFile(path: string): void {
-    const b = this.session.buffers.get(path);
+  /** Show tab `key` (an absolute path in an open project), switching project if needed. */
+  openFile(key: string): void {
+    const loc = this.locate(key);
+    if (loc === null) return;
+    const b = loc.project.session.buffers.get(loc.rel);
     if (!b) return;
-    this.tabs.add(path);
-    this.editor.open(path, b.text);
-    this.root = this.session.rootFor(path).root;
+    const switched = this.active !== loc.project;
+    this.active = loc.project;
+    if (!this.tabs.has(key)) {
+      this.tabs.add(key);
+      this.rememberRecent(key);
+    }
+    this.editor.open(key, b.text);
+    this.root = this.session.rootFor(loc.rel).root;
+    if (switched) {
+      this.preview.reset();
+      void this.loadExistingPdf(); // never block opening on PDF rendering
+      this.setStatus(this.projectStatus(loc.project.info));
+    }
     this.refreshPreview(true);
     this.renderTabs();
     this.renderOutline();
@@ -639,58 +757,76 @@ export class App {
   }
 
   /** Close a tab (asks to save unsaved changes first). */
-  private async closeFile(path: string): Promise<void> {
-    if (path === '' || !this.tabs.has(path)) return;
-    if (this.session.isDirty(path)) {
+  private async closeFile(key: string): Promise<void> {
+    if (key === '' || !this.tabs.has(key)) return;
+    const loc = this.locate(key);
+    if (loc !== null && loc.project.session.isDirty(loc.rel)) {
       const save = await confirmDialog(
         'Unsaved changes',
-        `Save changes to ${path} before closing it?`,
+        `Save changes to ${loc.rel} before closing it?`,
         'Save',
         'Cancel',
       );
       if (!save) return;
-      if ((await this.session.save(path)) === 'cancelled') return;
+      if ((await loc.project.session.save(loc.rel)) === 'cancelled') return;
     }
-    const next = this.tabs.close(path, this.editor.path);
-    this.editor.forget(path);
+    const before = this.active;
+    const next = this.tabs.close(key, this.editor.path);
+    this.editor.forget(key);
+    if (loc !== null) await this.maybeCloseProject(loc.project);
     if (next === this.editor.path) {
       this.renderTabs();
       return;
     }
     if (next === '') {
       this.editor.clear();
+      if (this.active !== before) {
+        this.preview.reset();
+        this.root = '';
+        if (this.active !== null) this.setStatus(this.projectStatus(this.active.info));
+      }
       this.renderTabs();
       this.renderProblems();
       this.updateToggles();
     } else this.openFile(next);
   }
 
-  /** Go to File…: any .tex/.bib file of the project. */
+  /** Open projects, the active one first. */
+  private projectsActiveFirst(): OpenProject[] {
+    const all = [...this.projects.values()];
+    return this.active === null ? all : [this.active, ...all.filter((p) => p !== this.active)];
+  }
+
+  /** Go to File…: any .tex/.bib file of the open projects. */
   private async quickOpen(): Promise<void> {
-    const files = this.session.paths();
-    if (files.length === 0) {
-      notice('Open a project folder first.');
+    const multi = this.projects.size > 1;
+    const items = this.projectsActiveFirst().flatMap((p) =>
+      p.session.paths().map((f) => ({
+        label: baseName(f),
+        detail: multi ? `${p.info.name}/${f}` : f,
+        value: keyOf(p.info.root, f),
+      })),
+    );
+    if (items.length === 0) {
+      notice('Open a file or a project folder first.');
       return;
     }
-    const pick = await pickDialog(
-      'Go to File',
-      files.map((f) => ({ label: f.split('/').pop() ?? f, detail: f, value: f })),
-    );
+    const pick = await pickDialog('Go to File', items);
     if (pick !== null) this.openFile(pick);
   }
 
-  /** File ▸ Open File…: one or more files from disk (macOS), each in its project. */
+  /** File ▸ Open File…: files and/or folders from disk (macOS), each in its project. */
   private async openFilesFromDisk(): Promise<void> {
     const picked = await this.shell.pickFiles();
     if (picked === null) {
       // iOS: files come from the open vault folder, so pick that first
-      await (this.root === '' ? this.openProject() : this.quickOpen());
+      await (this.active === null ? this.openProject() : this.quickOpen());
       return;
     }
     if (picked.length === 0) return;
     const reqs = await this.shell.resolveOpenPaths(picked);
     if (reqs.length === 0) {
-      notice('DevTex opens .tex, .bib, .sty and .cls files.');
+      notice('DevTex opens folders and .tex, .bib, .sty and .cls files.');
       return;
     }
     this.finderQueue = this.finderQueue
@@ -706,10 +842,18 @@ export class App {
     updatePressed($('toolbars'), this.commands);
   }
 
+  /** Go to `line` of `file` (relative to the active project). */
   private jumpTo(file: string, line: number): void {
-    if (!this.session.buffers.has(file)) return;
-    if (this.editor.path !== file) this.openFile(file);
+    const p = this.active;
+    if (p === null || !p.session.buffers.has(file)) return;
+    const key = keyOf(p.info.root, file);
+    if (this.editor.path !== key) this.openFile(key);
     this.editor.goTo(line);
+  }
+
+  private rememberRecent(key: string): void {
+    if (this.platform.os === 'ios') return;
+    void this.saveRecent(addRecent(this.recent, key));
   }
 
   private async saveRecent(list: string[]): Promise<void> {
@@ -717,29 +861,31 @@ export class App {
     try {
       await this.shell.writeConfig('recent.json', serializeRecent(list));
     } catch (e) {
-      notice(`Could not save the recent projects list: ${errorText(e)}`);
+      notice(`Could not save the recent files list: ${errorText(e)}`);
     }
   }
 
+  /** File ▸ Open Recent File…: the last files opened (older lists may hold folders). */
   private async openRecent(): Promise<void> {
     if (this.recent.length === 0) {
-      notice('No recent projects yet.');
+      notice('No recent files yet.');
       return;
     }
-    const items = this.recent.map((p) => ({
-      label:
-        p
-          .split('/')
-          .filter((x) => x !== '')
-          .pop() ?? p,
-      detail: p,
-      value: p,
-    }));
-    items.push({ label: 'Clear Recent Projects', detail: '', value: '\u0000clear' });
-    const pick = await pickDialog('Open Recent Project', items);
+    const items = this.recent.map((p) => ({ label: baseName(p), detail: p, value: p }));
+    items.push({ label: 'Clear Recent Files', detail: '', value: '\u0000clear' });
+    const pick = await pickDialog('Open Recent File', items);
     if (pick === null) return;
-    if (pick === '\u0000clear') await this.saveRecent([]);
-    else await this.openProject(pick);
+    if (pick === '\u0000clear') {
+      await this.saveRecent([]);
+      return;
+    }
+    const req = (await this.shell.resolveOpenPaths([pick]).catch(() => []))[0];
+    if (req === undefined) {
+      notice(`${pick} no longer exists.`);
+      await this.saveRecent(removeRecent(this.recent, pick));
+      return;
+    }
+    await this.openFromFinder(req);
   }
 
   private projectChanged(): void {
@@ -750,8 +896,10 @@ export class App {
     this.scheduleProblems();
   }
 
-  private onEdit(path: string, text: string): void {
-    this.session.setText(path, text);
+  private onEdit(key: string, text: string): void {
+    const loc = this.locate(key);
+    if (loc === null) return;
+    loc.project.session.setText(loc.rel, text);
     this.refreshPreview(false);
     this.renderTabsSoon();
     this.scheduleOutline();
@@ -764,16 +912,18 @@ export class App {
    * showing. With Scroll Lock on, the view position follows the editor's
    * scrolling instead, so the cursor only moves the highlight.
    */
-  private onCursor(path: string, line: number): void {
+  private onCursor(key: string, line: number): void {
     if (this.syncTimer !== null) clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
+      const path = this.locate(key)?.rel;
+      if (path === undefined) return;
       const scroll = !this.scrollLock;
       if (this.rightView() === 'pdf') this.pdf.reveal(path, line, { quiet: true, scroll });
       else this.preview.reveal(path, line, scroll);
     }, 150);
   }
 
-  /** Scroll Lock: keep the Preview/PDF aligned with the editor's top visible line. */
+  /** Scroll Lock: keep the centre of the Preview/PDF aligned with the centre of the editor. */
   private onEditorScroll(): void {
     if (!this.scrollLock || this.scrollFrame !== null) return;
     if (performance.now() < this.ignoreEditorScrollUntil) return; // our own follow scroll
@@ -784,13 +934,13 @@ export class App {
   }
 
   private syncScroll(): void {
-    const path = this.editor.path;
+    const path = this.cur;
     if (path === '') return;
-    const line = this.editor.topLine();
+    const line = this.editor.centerLine();
     const view = this.rightView();
     this.ignoreRightScrollUntil = performance.now() + SCROLL_ECHO_MS;
-    if (view === 'pdf') this.pdf.scrollToSource(path, line);
-    else if (view === 'preview') this.preview.scrollToLine(path, line);
+    if (view === 'pdf') this.pdf.centerOnSource(path, line);
+    else if (view === 'preview') this.preview.centerOnLine(path, line);
   }
 
   /** Scroll Lock, the other direction: scrolling the Preview/PDF moves the editor. */
@@ -802,14 +952,16 @@ export class App {
       const view = this.rightView();
       const src =
         view === 'pdf'
-          ? this.pdf.topSource()
+          ? this.pdf.centerSource()
           : view === 'preview'
-            ? this.preview.topSource()
+            ? this.preview.centerSource()
             : null;
-      if (src === null || !this.session.buffers.has(src.file)) return;
+      const p = this.active;
+      if (src === null || p === null || !p.session.buffers.has(src.file)) return;
       this.ignoreEditorScrollUntil = performance.now() + SCROLL_ECHO_MS;
-      if (src.file !== this.editor.path) this.openFile(src.file);
-      this.editor.scrollToLine(src.line);
+      const key = keyOf(p.info.root, src.file);
+      if (key !== this.editor.path) this.openFile(key);
+      this.editor.scrollLineToCenter(src.line);
     });
   }
 
@@ -848,14 +1000,23 @@ export class App {
   }
 
   private renderTabs(): void {
-    this.tabs.retain((f) => this.session.buffers.has(f));
+    this.tabs.retain((k) => this.locate(k) !== null);
+    const multi = this.projects.size > 1;
     renderTabs(
       $('tabs'),
       this.tabs.list,
       this.editor.path,
-      (f) => this.session.isDirty(f),
-      (f) => this.openFile(f),
-      (f) => void this.closeFile(f),
+      (k) => {
+        const loc = this.locate(k);
+        return loc !== null && loc.project.session.isDirty(loc.rel);
+      },
+      (k) => this.openFile(k),
+      (k) => void this.closeFile(k),
+      // with several folders open, say which one each tab is from
+      (k) => {
+        const loc = this.locate(k);
+        return multi && loc !== null ? `${baseName(k)} · ${loc.project.info.name}` : baseName(k);
+      },
     );
   }
 
@@ -881,7 +1042,7 @@ export class App {
   private renderProblems(): void {
     const pane = $('problems');
     const groups: { title: string; problems: Problem[] }[] = [];
-    const path = this.editor.path;
+    const path = this.cur;
     if (path !== '' && this.root !== '') {
       const text = this.session.buffers.get(path)?.text ?? '';
       const diags = diagnose(text, {
@@ -934,7 +1095,7 @@ export class App {
     severity: 'error' | 'warning' | 'info';
     message: string;
   }[] {
-    const path = this.editor.path;
+    const path = this.cur;
     const doc = this.editor.view.state.doc;
     return this.logEntries
       .filter((e) => this.toRel(e.file) === path && e.line >= 1 && e.line <= doc.lines)
@@ -978,29 +1139,33 @@ export class App {
       notice('PDF compile is available on macOS only.');
       return;
     }
-    if (this.root === '' || this.compiling) return;
-    await this.session.saveAll();
+    const p = this.active;
+    const root = this.root;
+    if (p === null || root === '' || this.compiling) return;
+    await p.session.saveAll();
     this.compiling = true;
     this.setStatus('Compiling…');
     try {
-      const magic = parseMagicComments(this.session.buffers.get(this.root)?.text ?? '');
+      const magic = parseMagicComments(p.session.buffers.get(root)?.text ?? '');
       const out = await this.shell.compile(
-        this.root,
+        p.info.root,
+        root,
         engineOf(magic),
         this.settings.compile.latexmkPath,
       );
-      const rootAbs = `${this.project?.root ?? ''}/${this.root}`;
-      this.logEntries = parseLatexLog(out.log, rootAbs, {
+      p.logEntries = parseLatexLog(out.log, `${p.info.root}/${root}`, {
         badBoxes: this.settings.compile.badBoxes,
       });
-      const errs = this.logEntries.filter((e) => e.type === 'error').length;
+      const errs = p.logEntries.filter((e) => e.type === 'error').length;
       this.setStatus(
         out.ok
           ? `PDF built${errs > 0 ? ` with ${errs} error(s)` : ''}.`
           : `Compile failed (${errs} error(s)).`,
       );
-      if (out.pdf !== null) await this.loadPdf(out.synctex);
-      if (!out.ok) this.showPane('problems', true);
+      // the user may have switched to another folder's tab while it compiled
+      if (out.pdf !== null && this.active === p && this.root === root)
+        await this.loadPdf(out.synctex);
+      if (!out.ok && this.active === p) this.showPane('problems', true);
     } catch (e) {
       notice(errorText(e));
       this.setStatus('Compile failed.');
@@ -1012,13 +1177,15 @@ export class App {
 
   /** Show the root's PDF if one exists (with cached SyncTeX data); otherwise clear the pane. */
   private async loadExistingPdf(): Promise<void> {
-    if (this.root === '') return;
-    if ((await this.shell.fs.stat(pdfPathFor(this.root))) === null) {
-      if (this.pdf.hasDocument()) await this.pdf.clear(NO_PDF);
+    const p = this.active;
+    const root = this.root;
+    if (p === null || root === '') return;
+    if ((await p.fs.stat(pdfPathFor(root)).catch(() => null)) === null) {
+      if (this.active === p && this.pdf.hasDocument()) await this.pdf.clear(NO_PDF);
       return;
     }
-    const syn = await this.shell.cachedSynctex(this.root).catch(() => null);
-    await this.loadPdf(syn, false);
+    const syn = await this.shell.cachedSynctex(p.info.root, root).catch(() => null);
+    if (this.active === p) await this.loadPdf(syn, false);
   }
 
   /**
@@ -1026,10 +1193,12 @@ export class App {
    * deleted, show it when one appears. Skipped while compiling (compile loads it).
    */
   private async checkPdf(paths?: readonly string[]): Promise<void> {
-    if (this.root === '' || this.compiling) return;
+    const p = this.active;
+    if (p === null || this.root === '' || this.compiling) return;
     const pdfPath = pdfPathFor(this.root);
     if (paths !== undefined && !paths.includes('*') && !paths.includes(pdfPath)) return;
-    const exists = (await this.shell.fs.stat(pdfPath).catch(() => null)) !== null;
+    const exists = (await p.fs.stat(pdfPath).catch(() => null)) !== null;
+    if (this.active !== p) return;
     if (!exists && this.pdf.hasDocument()) {
       await this.pdf.clear(NO_PDF);
       this.setStatus(`${pdfPath} was deleted.`);
@@ -1039,14 +1208,17 @@ export class App {
   }
 
   private async loadPdf(synctexPath: string | null, select = true): Promise<void> {
-    if (!this.project) return;
+    const p = this.active;
+    if (p === null) return;
+    const root = this.root;
     try {
-      const bytes = await this.shell.fs.readBytes(pdfPathFor(this.root));
+      const bytes = await p.fs.readBytes(pdfPathFor(root));
       const syn =
         synctexPath === null ? null : await this.shell.readSynctex(synctexPath).catch(() => null);
-      const dir = dirname(this.root);
-      const base = dir === '.' ? this.project.root : `${this.project.root}/${dir}`;
-      await this.pdf.load(bytes, syn, base, this.project.root);
+      if (this.active !== p) return; // switched to another folder's tab meanwhile
+      const dir = dirname(root);
+      const base = dir === '.' ? p.info.root : `${p.info.root}/${dir}`;
+      await this.pdf.load(bytes, syn, base, p.info.root);
       if (select && synctexPath !== null) this.selectRight('pdf');
     } catch (e) {
       notice(`Could not show the PDF: ${errorText(e)}`);
@@ -1056,6 +1228,8 @@ export class App {
   // ---------- push ----------
 
   private pushDeps(): PushDeps {
+    const fs = this.active?.fs ?? EMPTY_FS;
+    const project = this.active?.info.root ?? '';
     return {
       session: this.session,
       dialogs: {
@@ -1077,10 +1251,10 @@ export class App {
         confirm: (t) => confirmDialog('Confirm', t, 'Overwrite', 'Cancel'),
         notice: (t) => notice(t, 8000),
       },
-      stat: (p) => this.shell.fs.stat(p),
+      stat: (p) => fs.stat(p),
       hasToken: () => this.shell.hasToken(),
       setToken: (t) => this.shell.setToken(t),
-      push: (e, m, a) => this.shell.push(e, m, a),
+      push: (e, m, a) => this.shell.push(project, e, m, a),
       localTime: () => this.shell.localTime(),
       vaultRelative: this.project?.vaultRelative ?? null,
     };
@@ -1247,13 +1421,8 @@ export class App {
     const ed = (): SourceEditor => this.editor;
     const hasRoot = (): boolean => this.root !== '';
     c.register({
-      id: 'file.openProject',
-      title: 'Open Project Folder…',
-      run: () => this.openProject(),
-    });
-    c.register({
       id: 'file.openRecent',
-      title: 'Open Recent Project…',
+      title: 'Open Recent File…',
       run: () => this.openRecent(),
       available: () => this.platform.os !== 'ios',
     });
@@ -1289,7 +1458,7 @@ export class App {
       id: 'file.save',
       title: 'Save',
       run: async () => {
-        const p = ed().path;
+        const p = this.cur;
         if (p === '') return;
         const r = await this.session.save(p);
         if (r === 'saved') this.setStatus(`Saved ${p}`);
@@ -1333,7 +1502,7 @@ export class App {
       title: 'Show in Preview',
       run: () => {
         this.selectRight('preview');
-        this.preview.reveal(ed().path, ed().cursorLine());
+        this.preview.reveal(this.cur, ed().cursorLine());
       },
     });
     c.register({
@@ -1341,7 +1510,7 @@ export class App {
       title: 'Show in PDF',
       run: () => {
         this.selectRight('pdf');
-        if (!this.pdf.reveal(ed().path, ed().cursorLine()))
+        if (!this.pdf.reveal(this.cur, ed().cursorLine()))
           notice('No SyncTeX data yet: compile the PDF first.');
       },
     });

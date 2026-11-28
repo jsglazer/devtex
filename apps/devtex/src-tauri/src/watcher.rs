@@ -68,7 +68,15 @@ pub mod mac {
     pub const RESCAN: &str = "*";
     pub const DEBOUNCE: Duration = Duration::from_millis(200);
 
-    pub fn watch(app: AppHandle, root: &Path) -> AppResult<ProjectWatcher> {
+    /// `devtex://fs-changed` payload: which open project changed, and its changed paths.
+    #[derive(Clone, serde::Serialize)]
+    pub struct FsChange {
+        pub project: String,
+        pub paths: Vec<String>,
+    }
+
+    /// Watch one project folder; events carry `project` (its `ProjectInfo.root`).
+    pub fn watch(app: AppHandle, root: &Path, project: String) -> AppResult<ProjectWatcher> {
         let canon = root.canonicalize()?;
         let root_for_cb = canon.clone();
         let mut debouncer = new_debouncer(DEBOUNCE, move |res: DebounceEventResult| {
@@ -77,12 +85,24 @@ pub mod mac {
                     let paths: Vec<_> = events.into_iter().map(|e| e.path).collect();
                     let changed = super::relevant_changes(&root_for_cb, &paths);
                     if !changed.is_empty() {
-                        let _ = app.emit(EVENT, changed);
+                        let _ = app.emit(
+                            EVENT,
+                            FsChange {
+                                project: project.clone(),
+                                paths: changed,
+                            },
+                        );
                     }
                 }
                 // events were missed: ask the frontend to re-stamp every open file
                 Ok(_) => {
-                    let _ = app.emit(EVENT, vec![RESCAN.to_string()]);
+                    let _ = app.emit(
+                        EVENT,
+                        FsChange {
+                            project: project.clone(),
+                            paths: vec![RESCAN.to_string()],
+                        },
+                    );
                 }
                 Err(_) => {}
             }

@@ -260,16 +260,17 @@ export class SourceEditor {
 
   /**
    * Scroll so that fractional `line` (12.5 = half way through line 12) is at
-   * the top of the editor, without moving the cursor (scroll-lock follow).
+   * the vertical centre of the editor, without moving the cursor (scroll-lock follow).
    */
-  scrollToLine(line: number): void {
+  scrollLineToCenter(line: number): void {
     const v = this.view;
     const doc = v.state.doc;
     const n = Math.max(1, Math.min(Math.floor(line), doc.lines));
     const block = v.lineBlockAt(doc.line(n).from);
     const h = block.top + block.height * Math.min(0.999, Math.max(0, line - Math.floor(line)));
     const scroller = v.scrollDOM;
-    scroller.scrollTop += v.documentTop + h - scroller.getBoundingClientRect().top;
+    scroller.scrollTop +=
+      v.documentTop + h - scroller.getBoundingClientRect().top - scroller.clientHeight / 2;
   }
 
   /** Replace a file's text from disk (reload), keeping the cursor line where possible. */
@@ -319,13 +320,14 @@ export class SourceEditor {
   }
 
   /**
-   * Line at the top of the visible editor area, fractional: 12.5 means half
-   * way through line 12 (wrapped lines count by height).
+   * Line at the vertical centre of the visible editor area, fractional: 12.5
+   * means half way through line 12 (wrapped lines count by height).
    */
-  topLine(): number {
+  centerLine(): number {
     const v = this.view;
-    // distance from the top of the document to the top of the visible area
-    const h = Math.max(0, v.scrollDOM.getBoundingClientRect().top - v.documentTop);
+    // distance from the top of the document to the middle of the visible area
+    const s = v.scrollDOM;
+    const h = Math.max(0, s.getBoundingClientRect().top + s.clientHeight / 2 - v.documentTop);
     const block = v.lineBlockAtHeight(h);
     const n = v.state.doc.lineAt(block.from).number;
     return (

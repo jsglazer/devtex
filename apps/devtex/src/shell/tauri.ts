@@ -61,29 +61,40 @@ function platformInfo(): Promise<PlatformInfo> {
   return platformPromise;
 }
 
-const fs: ProjectFileSystem = {
-  list: () => call<string[]>('list_files'),
-  read: (path) => call<ReadResult>('read_file', { path }),
-  readBytes: async (path) => new Uint8Array(await call<ArrayBuffer>('read_bytes', { path })),
-  stat: (path) => call<FileStamp | null>('stat_file', { path }),
-  saveGuarded: async (path, text, expected): Promise<SaveResult> => {
-    try {
-      const stamp = await call<FileStamp>('save_file', { path, text, expected });
-      return { ok: true, stamp };
-    } catch (e) {
-      const err = asShellError(e);
-      if (err.kind === 'conflict') return { ok: false, conflict: true, disk: err.disk ?? null };
-      throw err;
-    }
-  },
-};
+/** File access scoped to one open project; Rust resolves every path inside its root. */
+function fsFor(project: string): ProjectFileSystem {
+  return {
+    list: () => call<string[]>('list_files', { project }),
+    read: (path) => call<ReadResult>('read_file', { project, path }),
+    readBytes: async (path) =>
+      new Uint8Array(await call<ArrayBuffer>('read_bytes', { project, path })),
+    stat: (path) => call<FileStamp | null>('stat_file', { project, path }),
+    saveGuarded: (path, text, expected) => saveGuarded(project, path, text, expected),
+  };
+}
+
+async function saveGuarded(
+  project: string,
+  path: string,
+  text: string,
+  expected: FileStamp | null,
+): Promise<SaveResult> {
+  try {
+    const stamp = await call<FileStamp>('save_file', { project, path, text, expected });
+    return { ok: true, stamp };
+  } catch (e) {
+    const err = asShellError(e);
+    if (err.kind === 'conflict') return { ok: false, conflict: true, disk: err.disk ?? null };
+    throw err;
+  }
+}
 
 const bbtTransport: JsonRpcTransport = {
   post: (body) => call<string>('bbt_rpc', { body }),
 };
 
 export const tauriShell: Shell = {
-  fs,
+  fsFor,
   bbtTransport,
   platform: () => platformInfo(),
   pickFolder: async () => {
@@ -104,18 +115,22 @@ export const tauriShell: Shell = {
     return r.path;
   },
   openProject: (path) => call<ProjectInfo>('open_project', { path }),
-  compile: (root, engine, latexmkPath) =>
+  closeProject: (project) => call<void>('close_project', { project }),
+  compile: (project, root, engine, latexmkPath) =>
     call<CompileOutcome>('compile', {
+      project,
       root,
       engine,
       latexmkPath: latexmkPath === '' ? null : latexmkPath,
     }),
   cancelCompile: () => call<void>('cancel_compile'),
   readSynctex: async (path) => new Uint8Array(await call<ArrayBuffer>('read_synctex', { path })),
-  cachedSynctex: async (root) =>
-    (await platformInfo()).os === 'macos' ? call<string | null>('cached_synctex', { root }) : null,
-  push: (entries: PushRequestEntry[], msg: string, allowUntracked: boolean) =>
-    call<PushOutcome>('push_review', { entries, message: msg, allowUntracked }),
+  cachedSynctex: async (project, root) =>
+    (await platformInfo()).os === 'macos'
+      ? call<string | null>('cached_synctex', { project, root })
+      : null,
+  push: (project: string, entries: PushRequestEntry[], msg: string, allowUntracked: boolean) =>
+    call<PushOutcome>('push_review', { project, entries, message: msg, allowUntracked }),
   hasToken: () => call<boolean>('has_token'),
   setToken: (token) => call<void>('set_token', { token }),
   readConfig: (name) => call<string | null>('read_config', { name }),
@@ -156,17 +171,14 @@ export const tauriShell: Shell = {
   },
   pickFiles: async () => {
     if ((await platformInfo()).os !== 'macos') return null;
-    const r = await open({
-      directory: false,
-      multiple: true,
-      title: 'Open LaTeX files',
-      filters: [{ name: 'LaTeX', extensions: ['tex', 'bib', 'sty', 'cls'] }],
-    });
-    if (r === null) return [];
-    return Array.isArray(r) ? r : [r];
+    // one native panel for files and folders (the dialog plugin offers one or the other)
+    return call<string[]>('pick_open_paths');
   },
   resolveOpenPaths: (paths) => call<OpenRequest[]>('resolve_open_paths', { paths }),
-  onFsChanged: (cb) => listen<string[]>('devtex://fs-changed', (e) => cb(e.payload)),
+  onFsChanged: (cb) =>
+    listen<{ project: string; paths: string[] }>('devtex://fs-changed', (e) =>
+      cb(e.payload.project, e.payload.paths),
+    ),
   onMenu: (cb) => listen<string>('devtex://menu', (e) => cb(e.payload)),
   onOpenFiles: (cb) => listen('devtex://open-files', () => cb()),
   takeOpenedPaths: async () =>

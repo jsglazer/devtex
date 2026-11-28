@@ -259,10 +259,10 @@ export class PdfPane {
   }
 
   /**
-   * Scroll-lock: put the PDF position of (file, line) at the top of the pane
-   * without drawing a highlight. Instant (no smooth scroll) so it tracks the editor.
+   * Scroll-lock: put the PDF position of (file, line) at the vertical centre of
+   * the pane without drawing a highlight. Instant (no smooth scroll) so it tracks the editor.
    */
-  scrollToSource(relFile: string, line: number): void {
+  centerOnSource(relFile: string, line: number): void {
     if (this.synctex === null) return;
     const loc = syncToPdf(this.synctex, this.toAbs(relFile), Math.floor(line), this.baseDir);
     const pv = loc ? this.pages[loc.page - 1] : undefined;
@@ -273,29 +273,29 @@ export class PdfPane {
     let y = loc.y;
     const r = loc.rect;
     if (r && r.bottom - r.top >= pv.heightPt / 3) {
-      y = 14; // whole-page box (a Beamer frame): show the slide from its top
+      y = pv.heightPt / 2; // whole-page box (a Beamer frame): centre the slide
     } else if (next && next.page === loc.page && next.y > loc.y) {
       y += (next.y - loc.y) * (line - whole);
     }
     const c = this.container;
     const top = pv.wrap.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop;
-    c.scrollTop = Math.max(0, top + (y - 14) * pv.scale - 24);
+    c.scrollTop = Math.max(0, top + y * pv.scale - c.clientHeight / 2);
   }
 
   /**
-   * Scroll Lock, PDF -> editor: the source line at the top of the pane (the
-   * inverse of scrollToSource). Null without SyncTeX data or a project file there.
+   * Scroll Lock, PDF -> editor: the source line at the vertical centre of the
+   * pane (the inverse of centerOnSource). Null without SyncTeX data or a project file there.
    */
-  topSource(): { file: string; line: number } | null {
+  centerSource(): { file: string; line: number } | null {
     if (this.synctex === null) return null;
     const c = this.container;
-    const edge = c.getBoundingClientRect().top + 24;
+    const edge = c.getBoundingClientRect().top + c.clientHeight / 2;
     for (let i = 0; i < this.pages.length; i++) {
       const pv = this.pages[i];
       if (!pv) continue;
       const r = pv.wrap.getBoundingClientRect();
       if (r.bottom <= edge) continue;
-      const y = Math.max(0, Math.min(pv.heightPt, (edge - r.top) / pv.scale + 14));
+      const y = Math.max(0, Math.min(pv.heightPt, (edge - r.top) / pv.scale));
       const src = syncToSource(this.synctex, i + 1, pv.widthPt / 2, y, this.baseDir);
       const rel = src ? this.toRel(src.file) : null;
       return src && rel !== null ? { file: rel, line: src.line } : null;

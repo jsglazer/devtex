@@ -26,13 +26,13 @@ use commands::AppState;
 
 fn app_state() -> AppState {
     AppState {
-        scope: Mutex::new(None),
+        scopes: Mutex::new(std::collections::BTreeMap::new()),
         files: std::sync::RwLock::new(Arc::new(fsguard::StdFileStore)),
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         secrets: Arc::new(store::Keychain),
         http: reqwest::Client::new(),
         #[cfg(target_os = "macos")]
-        watcher: Mutex::new(None),
+        watchers: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(target_os = "macos")]
         theme_watcher: Mutex::new(None),
         #[cfg(target_os = "macos")]
@@ -102,6 +102,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::platform,
             commands::open_project,
+            commands::close_project,
+            commands::pick_open_paths,
             commands::list_files,
             commands::read_file,
             commands::read_bytes,

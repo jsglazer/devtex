@@ -1,28 +1,34 @@
 /**
- * Finder open requests (double-click, Open With, drop on the Dock icon).
- * Pure planning: which project folder to open and which file to select.
+ * Open requests (Finder double-click, Open With, Dock drop, File ▸ Open File…,
+ * Open Recent File…). Pure planning: which project folder a file belongs to
+ * and which file to select.
  */
 import type { OpenRequest } from '../shell/types.js';
 
 export interface OpenPlan {
-  /** Folder to open as the project, or null to stay in the current project. */
-  project: string | null;
+  /** Folder to open as the project (an already-open one is reused). */
+  project: string;
   /** Project-relative file to select, or null for the project's default file. */
   file: string | null;
 }
 
-function relativeTo(root: string, path: string): string | null {
+export function relativeTo(root: string, path: string): string | null {
   const prefix = root.endsWith('/') ? root : `${root}/`;
   return path.startsWith(prefix) ? path.slice(prefix.length) : null;
 }
 
 /**
- * A folder opens as the project. A file inside the open project just switches
- * to it; any other file opens the project folder the shell chose for it.
+ * A folder opens as a project. A file inside an open project (the deepest
+ * one, when projects nest) opens in that project; any other file opens the
+ * project folder the shell chose for it.
  */
-export function planOpen(req: OpenRequest, currentRoot: string | null): OpenPlan {
+export function planOpen(req: OpenRequest, openRoots: readonly string[]): OpenPlan {
   if (req.isDir) return { project: req.path, file: null };
-  const inCurrent = currentRoot === null ? null : relativeTo(currentRoot, req.path);
-  if (inCurrent !== null) return { project: null, file: inCurrent };
-  return { project: req.project, file: relativeTo(req.project, req.path) };
+  let best: OpenPlan | null = null;
+  for (const root of openRoots) {
+    const rel = relativeTo(root, req.path);
+    if (rel !== null && (best === null || root.length > best.project.length))
+      best = { project: root, file: rel };
+  }
+  return best ?? { project: req.project, file: relativeTo(req.project, req.path) };
 }
