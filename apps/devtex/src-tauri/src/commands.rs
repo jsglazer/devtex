@@ -399,9 +399,28 @@ pub async fn delete_theme_file(app: AppHandle, name: String) -> AppResult<()> {
 }
 
 /// DevStyle's shared folder (macOS only: iOS has no Mac App Group container).
+///
+/// The container is located through `NSFileManager`'s
+/// `containerURLForSecurityApplicationGroupIdentifier:`, not by building the
+/// path: on macOS 15+ that call is what grants this process access to the App
+/// Group container. Opening the hand-built path instead makes macOS ask
+/// "DevTex would like to access data from other apps" on every launch. The call
+/// is made once and cached; the hand-built path is only a fallback.
 pub(crate) fn devstyle_dir(app: &AppHandle) -> AppResult<PathBuf> {
     #[cfg(target_os = "macos")]
     {
+        static CONTAINER: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        let container = CONTAINER.get_or_init(|| {
+            use objc2_foundation::{NSFileManager, NSString};
+            let id = NSString::from_str(crate::devstyle::GROUP_ID);
+            NSFileManager::defaultManager()
+                .containerURLForSecurityApplicationGroupIdentifier(&id)
+                .and_then(|url| url.path())
+                .map(|p| PathBuf::from(p.to_string()))
+        });
+        if let Some(c) = container {
+            return Ok(c.join(crate::devstyle::FOLDER_NAME));
+        }
         let home = app.path().home_dir().map_err(|e| AppError::Io {
             message: e.to_string(),
         })?;
