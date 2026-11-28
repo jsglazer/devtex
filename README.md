@@ -18,7 +18,9 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - Move Line Up/Down (Edit menu, default ⌃⌥↑/⌃⌥↓, remappable in `keymap.json`) moves the current line or selected lines.
 - Word wrap on/off: View ▸ Toggle Word Wrap (⌥⌘W), saved to `settings.jsonc`.
 - Show/Hide Preamble (toolbar **Preamble**, View ▸ Show/Hide Preamble, ⌥⌘P) folds everything before `\begin{document}` into one line. The preamble is hidden by default when a file opens (`editor.hidePreamble`), and the **Preamble** button is highlighted while it is hidden.
-- Tabs show only the files you opened, each with a close button (×, File ▸ Close File, ⇧⌘W). Opening a folder shows its main document; File ▸ Go to File… (⌘P) opens any other `.tex`/`.bib` file of the project; File ▸ Open File… (⌘O and the Open toolbar button, macOS; File ▸ Open Project Folder… is ⌥⌘O) opens one or more files from disk, each in its own project. Every project file is still loaded, so the preview, labels and citations see the whole project.
+- Tabs show only the files you opened, each with a close button (×, File ▸ Close File, ⇧⌘W). File ▸ Open File… (⌘O and the Open toolbar button, macOS) is one panel that takes files and folders, several at once; a folder shows its main document. File ▸ Go to File… (⌘P) opens any other `.tex`/`.bib` file of the open folders. Every project file is still loaded, so the preview, labels and citations see the whole project.
+- Files from several folders can be open at once. Their tabs share one tab bar (labelled `file · folder` when more than one folder is open), and the preview, outline, Problems, PDF, Compile and Push follow the active tab's folder. A folder is closed when its last tab closes, unless it is the only one open.
+- The version (e.g. `v1.0.11`) shows at the right end of the status bar.
 
 **Instant HTML preview (Live)**
 - Renders prose, sectioning (math in headings too, including `\texorpdfstring` and `\boldmath`), lists, emphasis, citations/refs, `tabular`, inline and display math (`equation`, `align`, …), theorem-like environments and floats.
@@ -27,7 +29,7 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - TikZ, unknown macros and unsupported environments show a labelled placeholder with the source line; they never break the preview.
 - Incremental rendering in a Web Worker: only edited blocks are re-parsed and re-typeset. On a 2,725-line, 9-file test project a single-block edit renders well under the 250 ms target (enforced by a test).
 - Two-way sync: moving the cursor highlights the matching element in whichever view is showing (Live or PDF), and clicking either view jumps to the source line.
-- **Scroll Lock** (button on the Preview/PDF bar, or View ▸ Toggle Scroll Lock): the Live preview or PDF scrolls along with the editor, and scrolling the Live preview or PDF scrolls the editor.
+- **Scroll Lock** (button on the Preview/PDF bar, or View ▸ Toggle Scroll Lock): the Live preview or PDF scrolls along with the editor, and scrolling the Live preview or PDF scrolls the editor. The centres of the two panes stay aligned.
 - **− / % / +** on the right of the Preview/PDF bar zoom whichever view is showing (Live text size or PDF; **Fit** fits the PDF to the pane width).
 - Drag the divider between the editor and the preview to resize the panes; double-click it to reset to 50/50. The split is remembered.
 
@@ -44,7 +46,7 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 
 **Obsidian-friendly files**
 - Open a folder inside your vault; the `.tex` files on disk are the only copy.
-- File ▸ Open Recent Project… (⇧⌘O, macOS) lists the last 15 project folders.
+- File ▸ Open Recent File… (⇧⌘O, macOS) lists the last 15 files you opened; each opens in its project folder.
 - External changes (Obsidian, Obsidian Sync) are detected by file watching on macOS, and on iOS on foreground, every 5 s and before each save. A clean buffer reloads silently; with unsaved edits you get a prompt (keep mine / load disk / show diff). Every save checks the file's mtime and SHA-256 first and never overwrites an external edit without asking.
 
 **Citations**
