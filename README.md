@@ -11,6 +11,7 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 **Editor (macOS and iOS)**
 - LaTeX syntax highlighting, bracket matching, `\begin`/`\end` pair highlighting, broken-code highlighting (mismatched environments, unbalanced braces, `\left`/`\right`, `\[ \]`), folding of environments and sections, multiple cursors, find/replace with regex, current-line highlight.
 - Auto-`\item`: Enter inside `itemize`/`enumerate`/`description` starts a new item; Enter on an empty item ends the list.
+- Auto-`\end`: typing the closing `}` of `\begin{enumerate}` (or stepping over the one the editor inserted) adds `\end{enumerate}` on the line below, unless the environment is already closed. Picking an environment from completion inserts the whole `\begin`…`\end` block.
 - Completion for commands (including your own `\newcommand`s), environments, `\ref`/`\label` and `\cite` keys, plus grouped palettes for sectioning, environments, text size and alignment.
 - Diagnostics for undefined `\ref`s, unknown citekeys and structural errors, plus latexmk warnings on macOS.
 - Outline (sections, Beamer frames, figures, tables, labels) that updates as you type, file tabs, and a Problems panel. Outline titles show the text branch of `\texorpdfstring{…}{…}`. Frames are listed under their section, titled from `{…}`, `\frametitle` or `\titlepage`.
@@ -25,11 +26,11 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 **Instant HTML preview (Live)**
 - Renders prose, sectioning (math in headings too, including `\texorpdfstring` and `\boldmath`), lists, emphasis, citations/refs, `tabular`, inline and display math (`equation`, `align`, …), theorem-like environments and floats.
 - Uses your macros: `\newcommand`, `\renewcommand`, `\DeclareMathOperator` and argument-free `\def` from the preamble and every included file.
-- Beamer: frames render as slides with their title and subtitle (`\begin{frame}{…}{…}`, `\frametitle`, `\framesubtitle`, `\frame{…}`), plus `block`/`alertblock`/`exampleblock`, `columns`/`column` (and `\column{0.5\textwidth}`), `\alert`, and a real title page (`\titlepage` / `\maketitle` built from `\title`, `\subtitle`, `\author`, `\institute` and `\date`). Overlay specs (`\item<2->`, `\only<…>`, `\pause`, …) are ignored, so every overlay's content shows at once.
+- Beamer: frames render as slides with their title and subtitle (`\begin{frame}{…}{…}`, `\frametitle`, `\framesubtitle`, `\frame{…}`), plus `block`/`alertblock`/`exampleblock`, `columns`/`column` (and `\column{0.5\textwidth}`), `\alert`, and a real title page (`\titlepage` / `\maketitle` built from `\title`, `\subtitle`, `\author`, `\institute` and `\date`). Each slide is at least 16:10 and grows to fit its content, so nothing is hidden behind a scroll bar inside a slide. Overlay specs (`\item<2->`, `\only<…>`, `\pause`, …) are ignored, so every overlay's content shows at once.
 - TikZ, unknown macros and unsupported environments show a labelled placeholder with the source line; they never break the preview.
 - Incremental rendering in a Web Worker: only edited blocks are re-parsed and re-typeset. On a 2,725-line, 9-file test project a single-block edit renders well under the 250 ms target (enforced by a test).
 - Two-way sync: moving the cursor highlights the matching element in whichever view is showing (Live or PDF), and clicking either view jumps to the source line.
-- **Scroll Lock** (button on the Preview/PDF bar, or View ▸ Toggle Scroll Lock): the Live preview or PDF scrolls along with the editor, and scrolling the Live preview or PDF scrolls the editor. The centres of the two panes stay aligned.
+- **Scroll Lock** (button on the Preview/PDF bar, or View ▸ Toggle Scroll Lock): the Live preview or PDF scrolls along with the editor, and scrolling the Live preview or PDF scrolls the editor. The centres of the two panes stay aligned line by line, including inside long blocks such as Beamer slides and lists. The panes also line up as soon as the preview first renders, after switching project and after a PDF loads.
 - **− / % / +** on the right of the Preview/PDF bar zoom whichever view is showing (Live text size or PDF; **Fit** fits the PDF to the pane width).
 - Drag the divider between the editor and the preview to resize the panes; double-click it to reset to 50/50. The split is remembered.
 
@@ -46,7 +47,7 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 
 **Obsidian-friendly files**
 - Open a folder inside your vault; the `.tex` files on disk are the only copy.
-- File ▸ Open Recent File… (⇧⌘O, macOS) lists the last 15 files you opened; each opens in its project folder.
+- File ▸ Open Recent File… (⇧⌘O, macOS) lists the last 15 files you opened; each opens in its project folder. Opens are queued, so the same folder is never loaded twice.
 - External changes (Obsidian, Obsidian Sync) are detected by file watching on macOS, and on iOS on foreground, every 5 s and before each save. A clean buffer reloads silently; with unsaved edits you get a prompt (keep mine / load disk / show diff). Every save checks the file's mtime and SHA-256 first and never overwrites an external edit without asking.
 
 **Citations**
@@ -211,6 +212,8 @@ pnpm tauri ios build         # iOS (needs signing; add --no-sign for an unsigned
 cd packages/obsidian-devtex
 pnpm build                   # dist/main.js; copy it with manifest.json to <vault>/.obsidian/plugins/devtex/
 ```
+
+CI runs lint, typecheck, the TypeScript and Rust tests, the build and `cargo audit`. `.cargo/audit.toml` ignores three advisories that only affect Tauri's Linux/GTK dependencies, which don't ship on macOS or iOS, with a note why for each.
 
 Debug builds also read `DEVTEX_OPEN=<folder>` (open a project at launch) and `DEVTEX_RUN=<command,…>` (run commands after opening) for manual QA. `DEVTEX_RUN` also accepts `goto:<line>` to move the cursor. Release builds ignore both.
 
