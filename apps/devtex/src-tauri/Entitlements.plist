@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Must match embedded.provisionprofile (Developer ID profile "DevTex Developer ID"); the profile is what authorises the app group below, so macOS 15+ stops prompting "access data from other apps". -->
+	<key>com.apple.application-identifier</key>
+	<string>PWGXN26URQ.com.jsglazer.devtex</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>PWGXN26URQ</string>
 	<!-- DevStyle: the shared style folder every app reads (https://github.com/jsglazer/devstyle). -->
 	<key>com.apple.security.application-groups</key>
 	<array>
