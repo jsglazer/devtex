@@ -9,9 +9,12 @@ import {
   bestInnerLine,
   Debouncer,
   findBlockForLine,
+  lineToY,
   sourceTargetFromAttributes,
+  yToLine,
   type BlockSpan,
   type Scheduler,
+  type ScrollAnchor,
 } from '@devtex/core';
 import type { BlockUpdate, RenderTimings, RenderUpdate } from '@devtex/core/render';
 import type { FromWorker, ToWorker } from '../worker/protocol.js';
@@ -22,6 +25,8 @@ export interface PreviewOptions {
   debounceMs: number;
   onSourceClick(file: string, line: number): void;
   onTimings(t: RenderTimings, stats: RenderUpdate['stats']): void;
+  /** The rendered blocks changed (a render or typeset math): positions may have moved. */
+  onRendered?(): void;
 }
 
 const browserScheduler: Scheduler = {
@@ -157,6 +162,7 @@ export class PreviewPane {
     });
     this.requestVisibleMath();
     this.opts.onTimings(u.timings, u.stats);
+    this.opts.onRendered?.();
   }
 
   private patch(changes: BlockUpdate[]): void {
@@ -171,6 +177,7 @@ export class PreviewPane {
       }
       this.pendingMath.delete(c.id);
     }
+    if (changes.length > 0) this.opts.onRendered?.();
   }
 
   private onIntersect(entries: IntersectionObserverEntry[]): void {
@@ -234,21 +241,69 @@ export class PreviewPane {
     if (scroll) scrollWithin(this.opts.container, target, true);
   }
 
+  /** Top of `el` in the pane's scroll-content coordinates (px). */
+  private contentY(el: Element, paneTop: number): number {
+    return el.getBoundingClientRect().top - paneTop + this.opts.container.scrollTop;
+  }
+
+  /**
+   * Scroll Lock anchors around block `span`: the bottom of the previous block
+   * of the same file, this block's top, every inner element that carries a
+   * source line (headings, list items, frame titles, display math, rows…),
+   * this block's bottom and the next block's top. Interpolating between them
+   * keeps a long block (a Beamer frame, a list) aligned line by line instead
+   * of stretching the whole block linearly.
+   */
+  private anchorsNear(span: BlockSpan): ScrollAnchor[] {
+    const paneTop = this.opts.container.getBoundingClientRect().top;
+    const out: ScrollAnchor[] = [];
+    const i = this.spans.indexOf(span);
+    const same = (s: BlockSpan | undefined): s is BlockSpan =>
+      s !== undefined && s.file === span.file;
+    let prev: BlockSpan | undefined;
+    for (let j = i - 1; j >= 0 && prev === undefined; j--)
+      if (same(this.spans[j])) prev = this.spans[j];
+    let next: BlockSpan | undefined;
+    for (let j = i + 1; j < this.spans.length && next === undefined; j++)
+      if (same(this.spans[j])) next = this.spans[j];
+    const prevNode = prev === undefined ? undefined : this.blocks.get(prev.id);
+    if (prev !== undefined && prevNode !== undefined && prevNode.getClientRects().length > 0)
+      out.push({
+        line: prev.endLine + 1,
+        y: this.contentY(prevNode, paneTop) + prevNode.getBoundingClientRect().height,
+      });
+    const block = this.blocks.get(span.id);
+    if (block !== undefined && block.getClientRects().length > 0) {
+      const top = this.contentY(block, paneTop);
+      out.push({ line: span.startLine, y: top });
+      for (const el of block.querySelectorAll<HTMLElement>('[data-source-line]')) {
+        const line = Number(el.dataset['sourceLine']);
+        if (el.getClientRects().length === 0 || line <= span.startLine || line > span.endLine)
+          continue;
+        out.push({ line, y: this.contentY(el, paneTop) });
+      }
+      out.push({ line: span.endLine + 1, y: top + block.getBoundingClientRect().height });
+    }
+    const nextNode = next === undefined ? undefined : this.blocks.get(next.id);
+    if (next !== undefined && nextNode !== undefined && nextNode.getClientRects().length > 0)
+      out.push({ line: next.startLine, y: this.contentY(nextNode, paneTop) });
+    return out;
+  }
+
   /**
    * Scroll-lock: put editor line `line` (fractional; the part after the point
    * is the position inside that line) at the vertical centre of the pane,
-   * interpolating inside the block that holds it. Instant, no highlight.
+   * interpolating between the source anchors around it. Instant, no
+   * highlight. False when nothing is rendered for that file yet.
    */
-  centerOnLine(file: string, line: number): void {
-    const whole = Math.floor(line);
-    const span = findBlockForLine(this.spans, file, whole);
-    const block = span ? this.blocks.get(span.id) : undefined;
-    if (!span || !block) return;
-    const lines = Math.max(1, span.endLine - span.startLine + 1);
-    const frac = Math.min(1, Math.max(0, (line - span.startLine) / lines));
+  centerOnLine(file: string, line: number): boolean {
+    const span = findBlockForLine(this.spans, file, Math.floor(line));
+    if (span === undefined) return false;
+    const y = lineToY(this.anchorsNear(span), line);
+    if (y === null) return false;
     const c = this.opts.container;
-    const top = block.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop;
-    c.scrollTop = Math.max(0, top + frac * block.offsetHeight - c.clientHeight / 2);
+    c.scrollTop = Math.max(0, y - c.clientHeight / 2);
+    return true;
   }
 
   /**
@@ -257,15 +312,14 @@ export class PreviewPane {
    */
   centerSource(): { file: string; line: number } | null {
     const c = this.opts.container;
-    const edge = c.getBoundingClientRect().top + c.clientHeight / 2;
+    const paneTop = c.getBoundingClientRect().top;
+    const edge = paneTop + c.clientHeight / 2;
     for (const span of this.spans) {
       const block = this.blocks.get(span.id);
       if (!block || block.offsetHeight === 0) continue;
-      const r = block.getBoundingClientRect();
-      if (r.bottom <= edge) continue;
-      const lines = Math.max(1, span.endLine - span.startLine + 1);
-      const frac = Math.min(1, Math.max(0, (edge - r.top) / Math.max(1, r.height)));
-      return { file: span.file, line: span.startLine + frac * lines };
+      if (block.getBoundingClientRect().bottom <= edge) continue;
+      const line = yToLine(this.anchorsNear(span), edge - paneTop + c.scrollTop);
+      return line === null ? null : { file: span.file, line };
     }
     return null;
   }

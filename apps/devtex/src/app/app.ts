@@ -46,7 +46,8 @@ import type {
   ProjectInfo,
   Shell,
 } from '../shell/types.js';
-import { planOpen, relativeTo } from './finder-open.js';
+import { planOpen } from './finder-open.js';
+import { ProjectRegistry } from './registry.js';
 import { errorText } from '../shell/types.js';
 import { CommandRegistry } from './commands.js';
 import { CM_COMMANDS, SourceEditor } from './editor.js';
@@ -71,6 +72,7 @@ import { PreviewPane } from './preview.js';
 import { pushReview, submitVersion, type PushDeps } from './push-flow.js';
 import { ProjectSession } from './session.js';
 import { settingsDialog } from './settings-ui.js';
+import { ScrollLockLink } from './scroll.js';
 import { initSplitter } from './split.js';
 import {
   conflictDialog,
@@ -142,7 +144,7 @@ export class App {
     hasZotero: false,
   };
   /** Every open project folder, keyed by its root (ProjectInfo.root). */
-  private readonly projects = new Map<string, OpenProject>();
+  private readonly projects: ProjectRegistry<OpenProject>;
   /** The active tab's project (null before anything is open). */
   private active: OpenProject | null = null;
   /** Session used while no project is open (no files). */
@@ -171,12 +173,16 @@ export class App {
   /** Serializes Finder open requests so overlapping events don't race openProject. */
   private finderQueue: Promise<void> = Promise.resolve();
   /** Scroll Lock: the Preview/PDF follows the editor's scroll position. */
-  private scrollLock = localStorage.getItem('devtex.scrollLock') === '1';
-  private scrollFrame: number | null = null;
-  private rightScrollFrame: number | null = null;
-  /** Scroll Lock echo suppression (performance.now() deadlines). */
-  private ignoreEditorScrollUntil = 0;
-  private ignoreRightScrollUntil = 0;
+  private readonly lock = new ScrollLockLink(
+    {
+      now: () => performance.now(),
+      frame: (fn) => requestAnimationFrame(fn),
+      echoMs: SCROLL_ECHO_MS,
+      editorToRight: () => this.syncScroll(),
+      rightToEditor: () => this.followRight(),
+    },
+    localStorage.getItem('devtex.scrollLock') === '1',
+  );
   /** Tabs, as absolute paths (every project file is still loaded for the preview). */
   private readonly tabs = new OpenFiles();
   private profiles!: ProfileManager;
@@ -196,6 +202,11 @@ export class App {
   );
 
   constructor(private readonly shell: Shell) {
+    this.projects = new ProjectRegistry<OpenProject>({
+      open: (path) => shell.openProject(path),
+      close: (root) => shell.closeProject(root),
+      make: (info) => this.makeProject(info),
+    });
     this.noSession = new ProjectSession(
       EMPTY_FS,
       { conflict: () => Promise.resolve('keepMine'), notice: (t) => notice(t) },
@@ -228,14 +239,7 @@ export class App {
 
   /** The open project holding tab `key` (the deepest one when projects nest), with its relative path. */
   private locate(key: string): { project: OpenProject; rel: string } | null {
-    let best: { project: OpenProject; rel: string } | null = null;
-    for (const p of this.projects.values()) {
-      const rel = relativeTo(p.info.root, key);
-      if (rel === null || !p.session.buffers.has(rel)) continue;
-      if (best === null || p.info.root.length > best.project.info.root.length)
-        best = { project: p, rel };
-    }
-    return best;
+    return this.projects.locate(key);
   }
 
   private makeProject(info: ProjectInfo): OpenProject {
@@ -323,6 +327,10 @@ export class App {
       onTimings: (t, stats) => {
         $('status-hud').textContent = this.settings.preview.timingHud ? formatHud(t, stats) : '';
       },
+      // first render after opening/switching project, typeset math: re-align Scroll Lock
+      onRendered: () => {
+        if (this.rightView() === 'preview') this.lock.rightChanged();
+      },
     });
     this.pdf = new PdfPane(
       $('pdf'),
@@ -345,11 +353,11 @@ export class App {
     lock.addEventListener('mousedown', (ev) => ev.preventDefault());
     lock.addEventListener('click', () => this.commands.run('view.toggleScrollLock'));
     this.renderScrollLock();
-    this.editor.view.scrollDOM.addEventListener('scroll', () => this.onEditorScroll(), {
+    this.editor.view.scrollDOM.addEventListener('scroll', () => this.lock.editorScrolled(), {
       passive: true,
     });
     for (const id of ['preview', 'pdf'] as const)
-      $(id).addEventListener('scroll', () => this.onRightScroll(), { passive: true });
+      $(id).addEventListener('scroll', () => this.lock.rightScrolled(), { passive: true });
     initSplitter($('splitter'), $('editor-pane'), $('right-pane'));
     this.updateZoomLabel();
     // ⌘+ (⇧⌘=) / ⌘− / ⌘0 when the macOS menu didn't take them (e.g. ⇧⌘=, iPad keyboards)
@@ -652,28 +660,13 @@ export class App {
   async openProject(path?: string, file?: string): Promise<OpenProject | null> {
     const chosen = path ?? (await this.shell.pickFolder());
     if (chosen === null) return null;
-    let p = this.projects.get(chosen) ?? null;
-    if (p === null) {
-      let info: ProjectInfo;
-      try {
-        info = await this.shell.openProject(chosen);
-      } catch (e) {
-        notice(errorText(e));
-        return null;
-      }
-      p = this.projects.get(info.root) ?? null;
-      if (p === null) {
-        const fresh = this.makeProject(info);
-        try {
-          await fresh.session.load();
-        } catch (e) {
-          notice(errorText(e));
-          await this.shell.closeProject(info.root).catch(() => undefined);
-          return null;
-        }
-        this.projects.set(info.root, fresh);
-        p = fresh;
-      }
+    let p: OpenProject;
+    try {
+      // de-duplicated per folder while in flight (Open Recent File… vs a Finder open)
+      p = await this.projects.open(chosen);
+    } catch (e) {
+      notice(errorText(e));
+      return null;
     }
     const s = p.session;
     const tex = s.texPaths();
@@ -707,11 +700,8 @@ export class App {
    * open (Go to File… keeps working on it).
    */
   private async maybeCloseProject(p: OpenProject): Promise<void> {
-    if (this.projects.size <= 1) return;
-    if (this.tabs.list.some((k) => this.locate(k)?.project === p)) return;
-    this.projects.delete(p.info.root);
-    if (this.active === p) this.active = this.projects.values().next().value ?? null;
-    await this.shell.closeProject(p.info.root).catch(() => undefined);
+    if (!(await this.projects.closeIfUnused(p, this.tabs.list))) return;
+    if (this.active === p) this.active = this.projects.first();
   }
 
   private drainFinderOpens(): void {
@@ -724,7 +714,7 @@ export class App {
 
   /** Open a file or folder (Finder, Open File…, Open Recent File…) in its project. */
   private async openFromFinder(req: OpenRequest): Promise<void> {
-    const plan = planOpen(req, [...this.projects.keys()]);
+    const plan = planOpen(req, this.projects.roots());
     const p = await this.openProject(plan.project, plan.file ?? undefined);
     if (p === null || plan.file === null) return;
     if (!p.session.buffers.has(plan.file)) notice(`DevTex can't open ${plan.file} here.`);
@@ -793,7 +783,7 @@ export class App {
 
   /** Open projects, the active one first. */
   private projectsActiveFirst(): OpenProject[] {
-    const all = [...this.projects.values()];
+    const all = this.projects.values();
     return this.active === null ? all : [this.active, ...all.filter((p) => p !== this.active)];
   }
 
@@ -829,12 +819,17 @@ export class App {
       notice('DevTex opens folders and .tex, .bib, .sty and .cls files.');
       return;
     }
+    await this.enqueueOpens(reqs);
+  }
+
+  /** Open requests one after another on the shared queue (Finder, Open File…, Open Recent File…). */
+  private enqueueOpens(reqs: readonly OpenRequest[]): Promise<void> {
     this.finderQueue = this.finderQueue
       .then(async () => {
         for (const req of reqs) await this.openFromFinder(req);
       })
       .catch((e: unknown) => notice(errorText(e)));
-    await this.finderQueue;
+    return this.finderQueue;
   }
 
   /** Highlight toggle buttons (e.g. Preamble) to match the current state. */
@@ -885,7 +880,7 @@ export class App {
       await this.saveRecent(removeRecent(this.recent, pick));
       return;
     }
-    await this.openFromFinder(req);
+    await this.enqueueOpens([req]);
   }
 
   private projectChanged(): void {
@@ -917,58 +912,42 @@ export class App {
     this.syncTimer = setTimeout(() => {
       const path = this.locate(key)?.rel;
       if (path === undefined) return;
-      const scroll = !this.scrollLock;
+      const scroll = !this.lock.on;
       if (this.rightView() === 'pdf') this.pdf.reveal(path, line, { quiet: true, scroll });
       else this.preview.reveal(path, line, scroll);
     }, 150);
   }
 
-  /** Scroll Lock: keep the centre of the Preview/PDF aligned with the centre of the editor. */
-  private onEditorScroll(): void {
-    if (!this.scrollLock || this.scrollFrame !== null) return;
-    if (performance.now() < this.ignoreEditorScrollUntil) return; // our own follow scroll
-    this.scrollFrame = requestAnimationFrame(() => {
-      this.scrollFrame = null;
-      this.syncScroll();
-    });
-  }
-
+  /** Scroll Lock: put the centre of the Preview/PDF on the editor's centre line. */
   private syncScroll(): void {
     const path = this.cur;
     if (path === '') return;
     const line = this.editor.centerLine();
     const view = this.rightView();
-    this.ignoreRightScrollUntil = performance.now() + SCROLL_ECHO_MS;
     if (view === 'pdf') this.pdf.centerOnSource(path, line);
     else if (view === 'preview') this.preview.centerOnLine(path, line);
   }
 
   /** Scroll Lock, the other direction: scrolling the Preview/PDF moves the editor. */
-  private onRightScroll(): void {
-    if (!this.scrollLock || this.rightScrollFrame !== null) return;
-    if (performance.now() < this.ignoreRightScrollUntil) return; // our own follow scroll
-    this.rightScrollFrame = requestAnimationFrame(() => {
-      this.rightScrollFrame = null;
-      const view = this.rightView();
-      const src =
-        view === 'pdf'
-          ? this.pdf.centerSource()
-          : view === 'preview'
-            ? this.preview.centerSource()
-            : null;
-      const p = this.active;
-      if (src === null || p === null || !p.session.buffers.has(src.file)) return;
-      this.ignoreEditorScrollUntil = performance.now() + SCROLL_ECHO_MS;
-      const key = keyOf(p.info.root, src.file);
-      if (key !== this.editor.path) this.openFile(key);
-      this.editor.scrollLineToCenter(src.line);
-    });
+  private followRight(): void {
+    const view = this.rightView();
+    const src =
+      view === 'pdf'
+        ? this.pdf.centerSource()
+        : view === 'preview'
+          ? this.preview.centerSource()
+          : null;
+    const p = this.active;
+    if (src === null || p === null || !p.session.buffers.has(src.file)) return;
+    const key = keyOf(p.info.root, src.file);
+    if (key !== this.editor.path) this.openFile(key);
+    this.editor.scrollLineToCenter(src.line);
   }
 
   private renderScrollLock(): void {
     const b = $('scroll-lock');
-    b.setAttribute('aria-pressed', String(this.scrollLock));
-    b.textContent = this.scrollLock ? '🔒 Scroll Lock' : 'Scroll Lock';
+    b.setAttribute('aria-pressed', String(this.lock.on));
+    b.textContent = this.lock.on ? '🔒 Scroll Lock' : 'Scroll Lock';
   }
 
   private updateZoomLabel(): void {
@@ -1220,6 +1199,7 @@ export class App {
       const base = dir === '.' ? p.info.root : `${p.info.root}/${dir}`;
       await this.pdf.load(bytes, syn, base, p.info.root);
       if (select && synctexPath !== null) this.selectRight('pdf');
+      else if (this.rightView() === 'pdf') this.lock.rightChanged();
     } catch (e) {
       notice(`Could not show the PDF: ${errorText(e)}`);
     }
@@ -1314,7 +1294,7 @@ export class App {
     $('right-pane').hidden = false;
     $('pdf-fit').hidden = which !== 'pdf';
     this.updateZoomLabel();
-    if (this.scrollLock) this.syncScroll();
+    this.lock.rightChanged();
   }
 
   private zoomPreview(dir: 1 | -1 | 0): void {
@@ -1579,13 +1559,12 @@ export class App {
       id: 'view.toggleScrollLock',
       title: 'Toggle Scroll Lock',
       run: () => {
-        this.scrollLock = !this.scrollLock;
-        localStorage.setItem('devtex.scrollLock', this.scrollLock ? '1' : '0');
+        this.lock.set(!this.lock.on);
+        localStorage.setItem('devtex.scrollLock', this.lock.on ? '1' : '0');
         this.renderScrollLock();
-        if (this.scrollLock) this.syncScroll();
         this.updateToggles();
       },
-      pressed: () => this.scrollLock,
+      pressed: () => this.lock.on,
     });
     c.register({ id: 'preview.zoomIn', title: 'Zoom Preview In', run: () => this.zoomPreview(1) });
     c.register({

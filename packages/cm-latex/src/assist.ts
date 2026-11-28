@@ -77,6 +77,7 @@ export function latexCompletionSource(knowledge: ProjectKnowledge) {
     if (r.from === ctx.pos && !ctx.explicit && r.options.length === 0) return null;
     return {
       from: r.from,
+      ...(r.to !== undefined ? { to: r.to } : {}),
       options: r.options.slice(0, 200).map(toCompletion),
       validFor: /^[\w:@-]*$/,
     };

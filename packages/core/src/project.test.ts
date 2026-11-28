@@ -10,7 +10,14 @@ import {
   preambleOf,
   resolveRoot,
 } from './project.js';
-import { bestInnerLine, findBlockForLine, sourceTargetFromAttributes } from './sourcemap.js';
+import {
+  bestInnerLine,
+  findBlockForLine,
+  lineToY,
+  monotonicAnchors,
+  sourceTargetFromAttributes,
+  yToLine,
+} from './sourcemap.js';
 import { joinPath, maskNonCode, normalizePath, relativePath } from './text.js';
 import type { Scheduler } from './bbt.js';
 
@@ -190,6 +197,49 @@ describe('source map helpers', () => {
       line: 7,
     });
     expect(sourceTargetFromAttributes([{ line: null }])).toBeUndefined();
+  });
+});
+
+describe('Scroll Lock anchors (Update007)', () => {
+  // a frame block at y 100..500 for lines 10..29, with inner anchors at lines 12 and 20
+  const anchors = [
+    { line: 10, y: 100 },
+    { line: 12, y: 160 },
+    { line: 20, y: 400 },
+    { line: 30, y: 500 },
+  ];
+  it('interpolates between inner anchors, not across the whole block', () => {
+    expect(lineToY(anchors, 11)).toBe(130);
+    expect(lineToY(anchors, 16)).toBe(280);
+    expect(lineToY(anchors, 25)).toBe(450);
+    // whole-block interpolation would have put line 16 at 100 + 6/20 * 400 = 220
+  });
+  it('clamps outside the anchors and returns null without any', () => {
+    expect(lineToY(anchors, 1)).toBe(100);
+    expect(lineToY(anchors, 99)).toBe(500);
+    expect(lineToY([], 5)).toBeNull();
+    expect(yToLine([], 5)).toBeNull();
+  });
+  it('yToLine inverts lineToY', () => {
+    for (const line of [10, 11.5, 16, 20, 27.25]) {
+      const y = lineToY(anchors, line);
+      expect(y).not.toBeNull();
+      expect(yToLine(anchors, y ?? 0)).toBeCloseTo(line, 6);
+    }
+  });
+  it('drops anchors that run backwards (side-by-side columns) or repeat a line', () => {
+    const cols = [
+      { line: 10, y: 100 },
+      { line: 11, y: 120 }, // left column
+      { line: 11, y: 130 }, // same line again: dropped
+      { line: 15, y: 110 }, // right column starts higher: dropped
+      { line: 20, y: 300 },
+    ];
+    expect(monotonicAnchors(cols)).toEqual([
+      { line: 10, y: 100 },
+      { line: 11, y: 120 },
+      { line: 20, y: 300 },
+    ]);
   });
 });
 

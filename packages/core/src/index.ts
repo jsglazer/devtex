@@ -19,6 +19,7 @@ export * from './latexlog.js';
 export * from './synctex.js';
 export * from './matching.js';
 export * from './autoitem.js';
+export * from './autoend.js';
 export * from './completion-data.js';
 export * from './completion.js';
 export * from './diagnostics.js';

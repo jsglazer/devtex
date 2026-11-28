@@ -284,6 +284,8 @@
 
   /* preview */
   #preview {
+    /* query container: .dt-frame sizes its 16:10 minimum height from the pane width (cqw) */
+    container-type: inline-size;
     padding: 16px 28px 80px;
     font-family: var(--dt-preview-font);
     font-size: var(--dt-preview-size);
@@ -426,16 +428,20 @@
     overflow-x: auto;
   }
 
-  /* beamer slides */
+  /*
+   * beamer slides: 16:10 at least, growing to fit the content (never a scroll box of its
+   * own). A min-height in container units, not aspect-ratio: WebKit keeps an aspect-ratio
+   * flex column at the ratio and lets the content spill over the next slide.
+   */
   .dt-frame {
     margin: 1em 0;
     border: 1px solid var(--dt-border);
     border-radius: 6px;
-    aspect-ratio: 16 / 10;
+    min-height: calc(100cqw * 10 / 16);
     max-width: 100%;
     display: flex;
     flex-direction: column;
-    overflow: auto;
+    overflow: visible;
     background: var(--dt-preview-bg);
     box-shadow: 0 1px 3px var(--dt-shadow);
   }

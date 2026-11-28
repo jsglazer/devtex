@@ -55,3 +55,61 @@ export function sourceTargetFromAttributes(
   }
   return undefined;
 }
+
+/** A source line and the vertical position (px, pane content coordinates) where it starts. */
+export interface ScrollAnchor {
+  line: number;
+  y: number;
+}
+
+/**
+ * Anchors usable for piecewise-linear interpolation: sorted by line, with
+ * entries dropped whose position runs backwards (side-by-side columns, floats)
+ * or repeats a line, so both line and y are non-decreasing.
+ */
+export function monotonicAnchors(anchors: readonly ScrollAnchor[]): ScrollAnchor[] {
+  const sorted = anchors
+    .filter((a) => Number.isFinite(a.line) && Number.isFinite(a.y))
+    .sort((a, b) => a.line - b.line || a.y - b.y);
+  const out: ScrollAnchor[] = [];
+  for (const a of sorted) {
+    const last = out[out.length - 1];
+    if (last !== undefined && (a.y < last.y || a.line === last.line)) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+/**
+ * Scroll Lock: vertical position of fractional source `line` (12.5 = half way
+ * through line 12), interpolated between the anchors around it and clamped to
+ * the first/last anchor. Null without anchors.
+ */
+export function lineToY(anchors: readonly ScrollAnchor[], line: number): number | null {
+  const a = monotonicAnchors(anchors);
+  const first = a[0];
+  if (first === undefined) return null;
+  if (line <= first.line) return first.y;
+  for (let i = 1; i < a.length; i++) {
+    const lo = a[i - 1];
+    const hi = a[i];
+    if (lo === undefined || hi === undefined) continue;
+    if (line <= hi.line) return lo.y + ((hi.y - lo.y) * (line - lo.line)) / (hi.line - lo.line);
+  }
+  return a[a.length - 1]?.y ?? null;
+}
+
+/** The inverse of lineToY: the fractional source line at vertical position `y`. */
+export function yToLine(anchors: readonly ScrollAnchor[], y: number): number | null {
+  const a = monotonicAnchors(anchors);
+  const first = a[0];
+  if (first === undefined) return null;
+  if (y <= first.y) return first.line;
+  for (let i = 1; i < a.length; i++) {
+    const lo = a[i - 1];
+    const hi = a[i];
+    if (lo === undefined || hi === undefined) continue;
+    if (y < hi.y) return lo.line + ((hi.line - lo.line) * (y - lo.y)) / (hi.y - lo.y);
+  }
+  return a[a.length - 1]?.line ?? null;
+}

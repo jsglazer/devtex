@@ -19,6 +19,8 @@ export interface CompletionOption {
 export interface CompletionResult {
   /** Offset (in the document) where the replaced word starts. */
   from: number;
+  /** Offset where the replaced text ends, when past the cursor (default: the cursor). */
+  to?: number;
   options: CompletionOption[];
 }
 
@@ -101,7 +103,12 @@ export function complete(ctx: CompletionContext): CompletionResult | null {
       apply: envSnippet(e),
       detail: 'environment',
     }));
-    return { from, options: byPrefix(opts, word) };
+    // the rest of the name and an auto-inserted `}` after the cursor are replaced too,
+    // so accepting `\begin{enum|}` doesn't leave a stray `}` after \end{enumerate}
+    const rest = /^[A-Za-z@*:-]*\}/.exec(ctx.text.slice(ctx.pos));
+    const result: CompletionResult = { from, options: byPrefix(opts, word) };
+    if (rest !== null) result.to = ctx.pos + rest[0].length;
+    return result;
   }
 
   const cmd = CMD_RE.exec(before);

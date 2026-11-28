@@ -33,3 +33,8 @@ jobs:
       # rust-toolchain.toml pins the toolchain; rustup on the runner installs it on first use.
       - name: Test (Rust)
         run: cargo test --workspace --locked
+      # RustSec advisories for Cargo.lock; ignores with reasons live in .cargo/audit.toml
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit (Rust)
+        run: cargo audit

@@ -1,0 +1,11 @@
+# cargo audit configuration (read from .cargo/audit.toml by `cargo audit`, locally and in CI).
+[advisories]
+# All three come in only through Tauri's Linux/GTK dependency tree. They are not in the
+# aarch64-apple-darwin or aarch64-apple-ios builds that DevTex ships
+# (checked with `cargo tree -p devtex --target <triple> -i <crate>`, audit 20261128).
+# Re-check when Tauri updates its Linux stack.
+ignore = [
+  "RUSTSEC-2026-0543", # chrono 0.4.45 unmaintained (Linux/GTK tree only)
+  "RUSTSEC-2024-0370", # proc-macro-error 1.0.4 unmaintained (Linux/GTK tree only)
+  "RUSTSEC-2024-0429", # glib 0.18.5 unsound VariantStrIter (Linux/GTK tree only)
+]

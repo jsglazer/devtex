@@ -3,6 +3,7 @@ import { EditorSelection, EditorState, type Transaction } from '@codemirror/stat
 import { foldable } from '@codemirror/language';
 import { describe, expect, it } from 'vitest';
 import { latexCompletionSource, toSnippet, type ProjectKnowledge } from './assist.js';
+import { autoEnd } from './auto-end.js';
 import { autoItemEnter, insertTemplate, wrapCommand, type CommandTarget } from './commands.js';
 import { compileRules, customDecorations } from './custom-syntax.js';
 import { envRename } from './env-rename.js';
@@ -187,5 +188,53 @@ describe('linked environment rename', () => {
     let n = 0;
     tr.changes.iterChanges(() => n++);
     expect(n).toBe(2);
+  });
+});
+
+describe('auto-\\end transaction filter (Update007)', () => {
+  const show = (s: EditorState) => {
+    const t = s.doc.toString();
+    const h = s.selection.main.head;
+    return `${t.slice(0, h)}|${t.slice(h)}`;
+  };
+  const make = (doc: string) => {
+    const pos = doc.indexOf('|');
+    return EditorState.create({
+      doc: doc.replace('|', ''),
+      selection: { anchor: pos },
+      extensions: [autoEnd()],
+    });
+  };
+  it('adds \\end{…} below when a typed } closes \\begin{…}', () => {
+    const s = make('\\begin{enumerate|');
+    const pos = s.selection.main.head;
+    const next = s.update({
+      changes: { from: pos, insert: '}' },
+      selection: { anchor: pos + 1 },
+      userEvent: 'input.type',
+    }).state;
+    expect(show(next)).toBe('\\begin{enumerate}|\n\\end{enumerate}');
+  });
+  it('adds it when typing steps over an auto-inserted }', () => {
+    const s = make('\\begin{enumerate|}');
+    const next = s.update({
+      selection: { anchor: s.selection.main.head + 1 },
+      userEvent: 'input.type',
+    }).state;
+    expect(show(next)).toBe('\\begin{enumerate}|\n\\end{enumerate}');
+  });
+  it('ignores cursor moves, pastes and closed environments', () => {
+    const s = make('\\begin{enumerate|}');
+    const moved = s.update({
+      selection: { anchor: s.selection.main.head + 1 },
+      userEvent: 'select',
+    }).state;
+    expect(show(moved)).toBe('\\begin{enumerate}|');
+    const closed = make('\\begin{enumerate|}\n\\end{enumerate}');
+    const stepped = closed.update({
+      selection: { anchor: closed.selection.main.head + 1 },
+      userEvent: 'input.type',
+    }).state;
+    expect(show(stepped)).toBe('\\begin{enumerate}|\n\\end{enumerate}');
   });
 });
