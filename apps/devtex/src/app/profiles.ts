@@ -109,6 +109,7 @@ function builtinDefault(slot: ProfileSlot): ParsedProfile {
     values: {},
     css: BUILTIN_PROFILES[id] ?? '',
     issues: [],
+    notes: [],
   };
 }
 
@@ -117,6 +118,8 @@ export class ProfileManager {
   problems: string[] = [];
   /** Informational notes (e.g. migrated settings), shown as info. */
   notes: string[] = [];
+  /** Info from the last apply, e.g. tokens from a newer DevStyle; replaced on every apply. */
+  profileNotes: string[] = [];
   private active: ActiveProfile | null = null;
   private userCss: string | null = null;
   private installProblems: string[] = [];
@@ -234,6 +237,7 @@ export class ProfileManager {
       problems.push(`${USER_CSS}: could not be read (${errText(e)})`);
     }
     this.problems = problems;
+    this.profileNotes = profile.notes.map((i) => `DevStyle ${profilePath(profile.id)}: ${i}`);
     const active: ActiveProfile = {
       id: profile.id,
       name: profile.header?.name ?? profile.id,

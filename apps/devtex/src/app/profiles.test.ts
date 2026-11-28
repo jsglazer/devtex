@@ -194,6 +194,19 @@ describe('ProfileManager', () => {
     await pm.apply(own('paper-light', 'paper-dark'), false);
     expect(sink.profile).toContain('--ds-accent: #008080');
   });
+  it('a token from a newer DevStyle is info, not a config problem', async () => {
+    const css = BUILTIN_PROFILES['default-light']!.replace(
+      ':root {',
+      ':root {\n  --ds-from-the-future: #123456;',
+    );
+    const host = await sharedFolder({ 'profiles/default-light.css': css });
+    const pm = new ProfileManager(new MemoryConfig(), host, new RecordingSink());
+    await pm.apply(follow, false);
+    expect(pm.problems).toEqual([]);
+    expect(pm.profileNotes).toEqual([
+      'DevStyle profiles/default-light.css: default-light: unknown token --ds-from-the-future (ignored; from a newer DevStyle?)',
+    ]);
+  });
   it('forces the window appearance when a profile disagrees with the system', async () => {
     const sink = new RecordingSink();
     const pm = new ProfileManager(new MemoryConfig(), await sharedFolder(), sink);

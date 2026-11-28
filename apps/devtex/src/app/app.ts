@@ -893,7 +893,7 @@ export class App {
           message: m,
           source: 'config',
         })),
-        ...this.profiles.notes.map((m) => ({
+        ...[...this.profiles.notes, ...this.profiles.profileNotes].map((m) => ({
           severity: 'info' as const,
           file: 'config',
           line: 0,
