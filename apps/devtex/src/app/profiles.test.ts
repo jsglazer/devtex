@@ -18,7 +18,7 @@ import {
   STYLE_VARIABLES,
   type Appearance,
 } from '@devtex/core';
-import { BUILTIN_FAMILIES } from '../themes/index.js';
+import { BUILTIN_MENU_PROFILES, styleProfileFromCommand } from '../themes/index.js';
 import { layeredRule } from './cm-layer.js';
 import { EDITOR_THEME_SPEC } from './editor.js';
 import legacyDefaultDarkMigrated from './fixtures/legacy-Default-Dark-migrated105.css?raw';
@@ -126,11 +126,28 @@ describe('DevStyle variables', () => {
     expect(DEVTEX_LAYERS.slice(1)).toEqual([...LAYERS]);
     expect(DEVTEX_LAYERS[0]).toBe('cm');
   });
-  it('the menu families are real DevStyle pairs', () => {
-    for (const f of Object.values(BUILTIN_FAMILIES)) {
-      expect(parseHeader(BUILTIN_PROFILES[f.light] ?? '')?.pair, f.name).toBe(f.dark);
-      expect(parseHeader(BUILTIN_PROFILES[f.dark] ?? '')?.appearance, f.name).toBe('dark');
-    }
+  it('the menu lists every built-in DevStyle profile, light and dark together, by name', () => {
+    expect(BUILTIN_MENU_PROFILES.map((p) => p.id).sort()).toEqual(
+      Object.keys(BUILTIN_PROFILES).sort(),
+    );
+    for (const p of BUILTIN_MENU_PROFILES)
+      expect(parseHeader(BUILTIN_PROFILES[p.id] ?? '')?.name, p.id).toBe(p.name);
+    const names = BUILTIN_MENU_PROFILES.map((p) => p.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    expect(
+      new Set(
+        BUILTIN_MENU_PROFILES.map((p) => parseHeader(BUILTIN_PROFILES[p.id] ?? '')?.appearance),
+      ),
+    ).toEqual(new Set(['light', 'dark']));
+  });
+  it('Style Profile menu ids map to profile ids', () => {
+    expect(styleProfileFromCommand('view.styleProfile.paper-dark')).toBe('paper-dark');
+    expect(styleProfileFromCommand('view.styleProfile.paper-dark-devtex')).toBe(
+      'paper-dark-devtex',
+    );
+    expect(styleProfileFromCommand('view.styleProfile.Paper')).toBeNull();
+    expect(styleProfileFromCommand('view.styleProfile.')).toBeNull();
+    expect(styleProfileFromCommand('view.selectStyleProfile')).toBeNull();
   });
   it('highlight colours the Settings dialog edits are parseable colours in every built-in', () => {
     for (const [id, css] of Object.entries(BUILTIN_PROFILES))

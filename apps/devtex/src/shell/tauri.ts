@@ -147,9 +147,12 @@ export const tauriShell: Shell = {
     }
   },
   onThemeChanged: (cb) => listen<string[]>('devtex://theme-changed', (e) => cb(e.payload)),
-  setStyleProfileCheck: async (family) => {
+  setStyleProfileCheck: async (id) => {
+    if ((await platformInfo()).os === 'macos') await call<void>('set_style_profile_check', { id });
+  },
+  setStyleProfileMenu: async (items, checked) => {
     if ((await platformInfo()).os === 'macos')
-      await call<void>('set_style_profile_check', { family });
+      await call<void>('set_style_profile_menu', { items, checked });
   },
   pickFiles: async () => {
     if ((await platformInfo()).os !== 'macos') return null;

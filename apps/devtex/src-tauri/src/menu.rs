@@ -21,7 +21,8 @@ pub enum Item {
     },
     /// App command shown with a check mark when it is the active choice of its
     /// group (View ▸ Style Profile); the frontend sets which one via
-    /// [`set_checked_choice`].
+    /// [`set_checked_choice`], or replaces the whole group via
+    /// [`set_style_profile_items`].
     Choice {
         id: &'static str,
         label: &'static str,
@@ -82,8 +83,25 @@ fn choice(id: &'static str, label: &'static str) -> Item {
     Item::Choice { id, label }
 }
 
-/// Prefix shared by the View ▸ Style Profile choices.
+/// Prefix shared by the View ▸ Style Profile choices; the rest of the id is a
+/// DevStyle profile id (e.g. `view.styleProfile.paper-dark`).
 pub const STYLE_PROFILE_PREFIX: &str = "view.styleProfile.";
+
+/// Title (and menu id) of the View ▸ Style Profile submenu, whose items the
+/// frontend replaces with every available profile.
+pub const STYLE_PROFILE_TITLE: &str = "Style Profile";
+pub const STYLE_PROFILE_MENU_ID: &str = "view.styleProfileMenu";
+
+/// A Style Profile menu entry: `view.styleProfile.` + a DevStyle profile id
+/// (lowercase letters, digits and `-`, as DevStyle file ids are).
+pub fn is_style_profile_choice(id: &str) -> bool {
+    id.strip_prefix(STYLE_PROFILE_PREFIX).is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    })
+}
 
 pub fn menu_spec() -> Vec<Submenu> {
     use SystemItem::*;
@@ -243,12 +261,22 @@ pub fn menu_spec() -> Vec<Submenu> {
                 cmd("view.toggleScrollLock", "Toggle Scroll Lock", None),
                 Item::Separator,
                 Item::Nested(Submenu {
-                    title: "Style Profile",
+                    title: STYLE_PROFILE_TITLE,
+                    // DevStyle's built-ins, light and dark in one list; the
+                    // frontend replaces these with every available profile
+                    // (custom ones from the shared folder too) at start-up
                     items: vec![
-                        choice("view.styleProfile.Default", "Default"),
-                        choice("view.styleProfile.Paper", "Paper"),
-                        choice("view.styleProfile.HighContrast", "High Contrast"),
-                        choice("view.styleProfile.Solarized", "Solarized"),
+                        choice("view.styleProfile.default-dark", "Default Dark"),
+                        choice("view.styleProfile.default-light", "Default Light"),
+                        choice("view.styleProfile.high-contrast-dark", "High Contrast Dark"),
+                        choice(
+                            "view.styleProfile.high-contrast-light",
+                            "High Contrast Light",
+                        ),
+                        choice("view.styleProfile.paper-dark", "Paper Dark"),
+                        choice("view.styleProfile.paper-light", "Paper Light"),
+                        choice("view.styleProfile.solarized-dark", "Solarized Dark"),
+                        choice("view.styleProfile.solarized-light", "Solarized Light"),
                         Item::Separator,
                         cmd("view.selectStyleProfile", "Select Style Profile…", None),
                     ],
@@ -316,7 +344,11 @@ fn build_submenu<R: tauri::Runtime>(
     sub: Submenu,
 ) -> tauri::Result<tauri::menu::Submenu<R>> {
     use tauri::menu::{CheckMenuItem, MenuItem, PredefinedMenuItem, Submenu as TSub};
-    let s = TSub::new(app, sub.title, true)?;
+    let s = if sub.title == STYLE_PROFILE_TITLE {
+        TSub::with_id(app, STYLE_PROFILE_MENU_ID, sub.title, true)?
+    } else {
+        TSub::new(app, sub.title, true)?
+    };
     {
         for item in sub.items {
             match item {
@@ -393,6 +425,56 @@ pub fn set_checked_choice<R: tauri::Runtime>(
     }
 }
 
+/// Replace the View ▸ Style Profile entries with `items` (profile id, label),
+/// checking `checked` (a profile id; one not in `items` checks none), followed
+/// by a separator and Select Style Profile….
+#[cfg(target_os = "macos")]
+pub fn set_style_profile_items<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    items: &[(String, String)],
+    checked: &str,
+) -> tauri::Result<()> {
+    use tauri::menu::{CheckMenuItem, MenuItem, MenuItemKind, PredefinedMenuItem};
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    let Some(view) = menu.items()?.into_iter().find_map(|i| match i {
+        MenuItemKind::Submenu(s) if s.text().ok().as_deref() == Some("View") => Some(s),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    let Some(MenuItemKind::Submenu(sub)) = view.get(STYLE_PROFILE_MENU_ID) else {
+        return Ok(());
+    };
+    for old in sub.items()? {
+        sub.remove(&old)?;
+    }
+    for (id, label) in items {
+        let menu_id = format!("{STYLE_PROFILE_PREFIX}{id}");
+        if !is_style_profile_choice(&menu_id) {
+            continue;
+        }
+        sub.append(&CheckMenuItem::with_id(
+            app,
+            menu_id,
+            label,
+            true,
+            id == checked,
+            None::<&str>,
+        )?)?;
+    }
+    sub.append(&PredefinedMenuItem::separator(app)?)?;
+    sub.append(&MenuItem::with_id(
+        app,
+        "view.selectStyleProfile",
+        "Select Style Profile…",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn style_profile_families_are_check_choices() {
+    fn style_profile_builtins_are_check_choices() {
         let choices: Vec<&str> = all_items()
             .into_iter()
             .filter_map(|i| match i {
@@ -469,8 +551,20 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(choices.len(), 4);
-        assert!(choices.iter().all(|c| c.starts_with(STYLE_PROFILE_PREFIX)));
+        assert_eq!(choices.len(), 8);
+        assert!(choices.iter().all(|c| is_style_profile_choice(c)));
+    }
+
+    #[test]
+    fn style_profile_choice_ids_are_profile_ids() {
+        assert!(is_style_profile_choice("view.styleProfile.paper-dark"));
+        assert!(is_style_profile_choice(
+            "view.styleProfile.paper-dark-devtex"
+        ));
+        assert!(!is_style_profile_choice("view.styleProfile."));
+        assert!(!is_style_profile_choice("view.styleProfile.Paper"));
+        assert!(!is_style_profile_choice("view.styleProfile.../x"));
+        assert!(!is_style_profile_choice("view.selectStyleProfile"));
     }
 
     #[test]
@@ -490,10 +584,14 @@ mod tests {
         assert!(command_ids().contains("edit.moveLineDown"));
         for id in [
             "view.selectStyleProfile",
-            "view.styleProfile.Default",
-            "view.styleProfile.Paper",
-            "view.styleProfile.HighContrast",
-            "view.styleProfile.Solarized",
+            "view.styleProfile.default-light",
+            "view.styleProfile.default-dark",
+            "view.styleProfile.paper-light",
+            "view.styleProfile.paper-dark",
+            "view.styleProfile.high-contrast-light",
+            "view.styleProfile.high-contrast-dark",
+            "view.styleProfile.solarized-light",
+            "view.styleProfile.solarized-dark",
             "view.zoomIn",
             "view.zoomOut",
             "view.zoomReset",

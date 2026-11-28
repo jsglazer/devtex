@@ -148,8 +148,10 @@ export interface Shell {
   setWindowAppearance(appearance: 'light' | 'dark' | null): Promise<void>;
   /** user.css was saved (macOS watcher): `themes/<name>.css` names. */
   onThemeChanged(cb: (names: string[]) => void): Promise<() => void>;
-  /** Check View ▸ Style Profile ▸ `family` (e.g. "Paper"); "" unchecks all. No-op without an app menu. */
-  setStyleProfileCheck(family: string): Promise<void>;
+  /** Check View ▸ Style Profile's entry for profile `id` (e.g. "paper-dark"); an id not listed unchecks all. No-op without an app menu. */
+  setStyleProfileCheck(id: string): Promise<void>;
+  /** Replace View ▸ Style Profile's entries with `items` (light and dark in one list), checking `checked`. No-op without an app menu. */
+  setStyleProfileMenu(items: { id: string; label: string }[], checked: string): Promise<void>;
   /** File ▸ Open File…: native multi-file picker (macOS); null when unsupported. */
   pickFiles(): Promise<string[] | null>;
   /** Open requests (project folder + file) for paths picked in Open File…. */

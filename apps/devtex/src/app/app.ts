@@ -49,7 +49,7 @@ import { planOpen } from './finder-open.js';
 import { errorText } from '../shell/types.js';
 import { CommandRegistry } from './commands.js';
 import { CM_COMMANDS, SourceEditor } from './editor.js';
-import { BUILTIN_FAMILIES } from '../themes/index.js';
+import { BUILTIN_MENU_PROFILES, styleProfileFromCommand } from '../themes/index.js';
 import { OpenFiles } from './open-files.js';
 import { ProfileManager } from './profiles.js';
 import { domStyleSink } from './style-sink.js';
@@ -147,6 +147,8 @@ export class App {
   private forcedAppearance: Appearance | null = null;
   private lastSystemDark: boolean | null = null;
   private profileSeq = 0;
+  /** The View ▸ Style Profile list last sent to the menu (JSON), to rebuild it only on change. */
+  private styleMenuKey = '';
   /** Live preview text zoom (1 = 100%), persisted in localStorage. */
   private previewZoom = clampZoom(
     Number(localStorage.getItem('devtex.previewZoom') ?? '1'),
@@ -290,8 +292,14 @@ export class App {
     this.wireRightTabs();
     await this.shell.onMenu((id) => {
       const local = CM_COMMANDS[id];
-      if (local) local(this.editor.view);
-      else this.commands.run(id);
+      if (local) {
+        local(this.editor.view);
+        return;
+      }
+      if (this.commands.run(id)) return;
+      // a custom profile in View ▸ Style Profile (not a registered command)
+      const profile = styleProfileFromCommand(id);
+      if (profile !== null) void this.pickProfile(profile);
     });
     await this.shell.onFsChanged((paths) => {
       void this.session.checkExternal(paths);
@@ -439,12 +447,30 @@ export class App {
     this.lastSystemDark = dark;
     const active = await this.profiles.apply(this.settings.ui, dark);
     if (seq !== this.profileSeq) return;
-    // View ▸ Style Profile: check the family of the profile now showing
-    const family =
-      Object.entries(BUILTIN_FAMILIES).find(
-        ([, f]) => f.light === active.id || f.dark === active.id,
-      )?.[0] ?? '';
-    void this.shell.setStyleProfileCheck(family).catch(() => undefined);
+    void this.refreshStyleMenu(active.id);
+  }
+
+  /**
+   * View ▸ Style Profile: every available profile (light and dark in one list,
+   * custom ones from the shared folder too), the one showing checked. The menu
+   * is only rebuilt when the list changes; otherwise just the check moves.
+   */
+  private async refreshStyleMenu(activeId: string): Promise<void> {
+    try {
+      const items = (await this.profiles.available()).map((p) => ({ id: p.id, label: p.name }));
+      const key = JSON.stringify(items);
+      if (key !== this.styleMenuKey) {
+        await this.shell.setStyleProfileMenu(items, activeId);
+        this.styleMenuKey = key;
+      } else await this.shell.setStyleProfileCheck(activeId);
+    } catch {
+      // the menu is cosmetic: the profile itself is already applied
+    }
+  }
+
+  /** Pick one profile from the combined list: it shows in both light and dark mode. */
+  private async pickProfile(id: string): Promise<void> {
+    await this.setProfiles(id, id);
   }
 
   /** Show a light/dark pair without saving it (Settings live preview). */
@@ -515,32 +541,20 @@ export class App {
     if (p !== null) this.setStatus(`Style profile: ${p.name}`);
   }
 
-  /** Select Style Profile: pick any profile; a matched pair switches both slots, otherwise its own slot. */
+  /** Select Style Profile: pick any profile from one list; it shows in both light and dark mode. */
   private async selectStyleProfile(): Promise<void> {
     const profiles = await this.profiles.available();
-    const light = await this.profiles.chosen(this.settings.ui, 'light');
-    const dark = await this.profiles.chosen(this.settings.ui, 'dark');
+    const current = this.profiles.current?.id;
     const pick = await pickDialog(
       'Select Style Profile',
       profiles.map((p) => ({
         label: p.name,
-        detail:
-          p.id === light ? 'light (current)' : p.id === dark ? 'dark (current)' : p.appearance,
+        detail: p.id === current ? `${p.appearance} (current)` : p.appearance,
         value: p.id,
       })),
     );
-    if (pick === null) return;
-    const chosen = profiles.find((p) => p.id === pick);
-    if (chosen === undefined) return;
-    const other = profiles.find((p) => p.id === chosen.pair);
-    const paired =
-      other !== undefined && other.pair === chosen.id && other.appearance !== chosen.appearance;
-    if (paired)
-      await (chosen.appearance === 'light'
-        ? this.setProfiles(chosen.id, other.id)
-        : this.setProfiles(other.id, chosen.id));
-    else if (chosen.appearance === 'dark') await this.setProfiles(light, chosen.id);
-    else await this.setProfiles(chosen.id, dark);
+    if (pick === null || !profiles.some((p) => p.id === pick)) return;
+    await this.pickProfile(pick);
   }
 
   private commandIdsWithEditor(): Set<string> {
@@ -1265,11 +1279,11 @@ export class App {
       title: 'Select Style Profile…',
       run: () => this.selectStyleProfile(),
     });
-    for (const [suffix, family] of Object.entries(BUILTIN_FAMILIES))
+    for (const p of BUILTIN_MENU_PROFILES)
       c.register({
-        id: `view.styleProfile.${suffix}`,
-        title: `Style Profile: ${family.name}`,
-        run: () => this.setProfiles(family.light, family.dark),
+        id: `view.styleProfile.${p.id}`,
+        title: `Style Profile: ${p.name}`,
+        run: () => this.pickProfile(p.id),
       });
     c.register({
       id: 'file.save',

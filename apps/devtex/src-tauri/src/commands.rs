@@ -421,22 +421,50 @@ pub async fn open_config_folder(app: AppHandle) -> AppResult<()> {
     }
 }
 
-/// Check the View ▸ Style Profile item for `family` (e.g. "Paper") and
-/// uncheck the others; an unknown family (a custom profile) unchecks all.
+/// Check the View ▸ Style Profile entry for profile `id` (e.g. "paper-dark")
+/// and uncheck the others; an id not in the menu unchecks all.
 /// A no-op where there is no app menu (iOS).
 #[tauri::command]
-pub async fn set_style_profile_check(app: AppHandle, family: String) -> AppResult<()> {
+pub async fn set_style_profile_check(app: AppHandle, id: String) -> AppResult<()> {
     #[cfg(target_os = "macos")]
     crate::menu::set_checked_choice(
         &app,
         crate::menu::STYLE_PROFILE_PREFIX,
-        &format!("{}{family}", crate::menu::STYLE_PROFILE_PREFIX),
+        &format!("{}{id}", crate::menu::STYLE_PROFILE_PREFIX),
     )
     .map_err(|e| AppError::Io {
         message: format!("menu: {e}"),
     })?;
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, family);
+    let _ = (app, id);
+    Ok(())
+}
+
+/// One View ▸ Style Profile entry.
+#[derive(Deserialize)]
+pub struct StyleProfileItem {
+    pub id: String,
+    pub label: String,
+}
+
+/// Replace the View ▸ Style Profile entries with every available profile
+/// (light and dark in one list), checking `checked`.
+/// A no-op where there is no app menu (iOS).
+#[tauri::command]
+pub async fn set_style_profile_menu(
+    app: AppHandle,
+    items: Vec<StyleProfileItem>,
+    checked: String,
+) -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let items: Vec<(String, String)> = items.into_iter().map(|i| (i.id, i.label)).collect();
+        crate::menu::set_style_profile_items(&app, &items, &checked).map_err(|e| AppError::Io {
+            message: format!("menu: {e}"),
+        })?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, items, checked);
     Ok(())
 }
 
@@ -509,7 +537,7 @@ pub fn platform() -> PlatformInfo {
 }
 
 /// Commands registered with the app (also the ACL list in build.rs).
-pub const COMMANDS: [&str; 31] = [
+pub const COMMANDS: [&str; 32] = [
     "platform",
     "open_project",
     "list_files",
@@ -541,6 +569,7 @@ pub const COMMANDS: [&str; 31] = [
     "resolve_open_paths",
     "take_opened_paths",
     "set_style_profile_check",
+    "set_style_profile_menu",
 ];
 
 // ---------- Finder open requests (macOS) ----------

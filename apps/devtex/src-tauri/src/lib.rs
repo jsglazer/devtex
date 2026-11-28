@@ -59,7 +59,9 @@ pub fn run() {
         .on_menu_event(|app, event| {
             use tauri::Emitter;
             let id = event.id().0.as_str();
-            if menu::command_ids().contains(id) {
+            // Style Profile entries are rebuilt at run time (custom profiles),
+            // so they are matched by shape rather than by the static spec
+            if menu::command_ids().contains(id) || menu::is_style_profile_choice(id) {
                 let _ = app.emit(menu::MENU_EVENT, id.to_string());
             }
         })
@@ -129,6 +131,7 @@ pub fn run() {
             commands::resolve_open_paths,
             commands::take_opened_paths,
             commands::set_style_profile_check,
+            commands::set_style_profile_menu,
         ])
         .build(tauri::generate_context!());
     let app = match result {

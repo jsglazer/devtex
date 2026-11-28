@@ -43,6 +43,7 @@
     "allow-system-appearance",
     "allow-resolve-open-paths",
     "allow-take-opened-paths",
-    "allow-set-style-profile-check"
+    "allow-set-style-profile-check",
+    "allow-set-style-profile-menu"
   ]
 }

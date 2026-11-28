@@ -32,6 +32,7 @@ const COMMANDS: &[&str] = &[
     "resolve_open_paths",
     "take_opened_paths",
     "set_style_profile_check",
+    "set_style_profile_menu",
 ];
 
 fn main() {
