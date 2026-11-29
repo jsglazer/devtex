@@ -213,6 +213,10 @@ cd packages/obsidian-devtex
 pnpm build                   # dist/main.js; copy it with manifest.json to <vault>/.obsidian/plugins/devtex/
 ```
 
+`./MakeiOSDeploy.sh` builds the iOS app once and installs it on every reachable paired iPhone and iPad (`--build-only` builds without installing; `--no-build` reinstalls the last build). A `tauri ios build` rewrites `src-tauri/gen/apple` (the Info.plist version and document types, and the development team in `project.pbxproj`). Those files are checked in, so commit the regenerated copies after a version bump.
+
+Xcode 27.2 / Swift 6.4 builds a plugin's Swift package with the `swiftbuild` backend, which hides internal symbols. A plugin's `@_cdecl("init_plugin_…")` entry point must therefore be declared `public`, or the iOS link fails with `Undefined symbols … _init_plugin_…`.
+
 CI runs lint, typecheck, the TypeScript and Rust tests, the build and `cargo audit`. `.cargo/audit.toml` ignores three advisories that only affect Tauri's Linux/GTK dependencies, which don't ship on macOS or iOS, with a note why for each.
 
 Debug builds also read `DEVTEX_OPEN=<folder>` (open a project at launch) and `DEVTEX_RUN=<command,…>` (run commands after opening) for manual QA. `DEVTEX_RUN` also accepts `goto:<line>` to move the cursor. Release builds ignore both.
