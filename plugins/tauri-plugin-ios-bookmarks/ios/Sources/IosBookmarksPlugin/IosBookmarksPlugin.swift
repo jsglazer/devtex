@@ -106,6 +106,6 @@ class IosBookmarksPlugin: Plugin, UIDocumentPickerDelegate {
 }
 
 @_cdecl("init_plugin_ios_bookmarks")
-func initPlugin() -> Plugin {
+public func initPlugin() -> Plugin {
   return IosBookmarksPlugin()
 }
