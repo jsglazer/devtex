@@ -58,6 +58,10 @@ export class ProjectSession {
   readonly buffers = new Map<string, Buffer>();
   private allPaths: string[] = [];
   private bib: BibEntry[] = [];
+  /** Paths with a save in flight: the watcher event for our own write must not read as external. */
+  private readonly saving = new Set<string>();
+  /** One open conflict prompt per path; overlapping checks (watcher, foreground, poll) join it. */
+  private readonly prompting = new Map<string, Promise<SaveOutcome>>();
 
   constructor(
     private readonly fs: ProjectFileSystem,
@@ -155,13 +159,19 @@ export class ProjectSession {
     const b = this.buffers.get(path);
     if (b === undefined) return 'cancelled';
     if (b.text === b.diskText && b.stamp !== null) return 'unchanged';
-    const r = await this.fs.saveGuarded(path, b.text, b.stamp);
-    if (r.ok) {
-      b.diskText = b.text;
-      b.stamp = r.stamp;
-      return 'saved';
+    this.saving.add(path);
+    try {
+      const text = b.text;
+      const r = await this.fs.saveGuarded(path, text, b.stamp);
+      if (r.ok) {
+        b.diskText = text;
+        b.stamp = r.stamp;
+        return 'saved';
+      }
+      return await this.resolveConflict(b, true);
+    } finally {
+      this.saving.delete(path);
     }
-    return this.resolveConflict(b, true);
   }
 
   async saveAll(): Promise<Map<string, SaveOutcome>> {
@@ -186,6 +196,12 @@ export class ProjectSession {
   private async resolveConflict(b: Buffer, saving: boolean): Promise<SaveOutcome> {
     const disk = await this.fs.stat(b.path);
     const diskText = disk === null ? '' : (await this.fs.read(b.path)).text;
+    if (disk !== null && diskText === b.text) {
+      // the disk already holds exactly the editor text: nothing to choose between
+      b.diskText = diskText;
+      b.stamp = disk;
+      return saving ? 'saved' : 'kept-mine';
+    }
     for (;;) {
       const choice = await this.prompter.conflict(b.path, lineDiff(b.text, diskText));
       if (choice === 'showDiff') continue; // the prompter shows the diff and asks again
@@ -237,6 +253,8 @@ export class ProjectSession {
         }
         continue;
       }
+      // our own save is writing this file; its result sets the new stamp
+      if (this.saving.has(p)) continue;
       const disk = await this.fs.stat(p);
       const known = b.stamp ?? { mtimeMs: 0, hash: '' };
       const action = decideExternalChange(known, disk, this.isDirty(p));
@@ -249,7 +267,19 @@ export class ProjectSession {
         this.events.reloaded(p, r.text);
         changed.push(p);
       } else if (action.kind === 'conflict') {
-        const outcome = await this.resolveConflict(b, false);
+        const open = this.prompting.get(p);
+        if (open !== undefined) {
+          await open; // a prompt for this file is already up; its answer covers this check too
+          continue;
+        }
+        const prompt = this.resolveConflict(b, false);
+        this.prompting.set(p, prompt);
+        let outcome: SaveOutcome;
+        try {
+          outcome = await prompt;
+        } finally {
+          this.prompting.delete(p);
+        }
         if (outcome === 'loaded-disk') changed.push(p);
       } else {
         this.prompter.notice(

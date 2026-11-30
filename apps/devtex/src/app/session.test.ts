@@ -105,6 +105,81 @@ describe('ProjectSession', () => {
     expect(reloaded).toEqual([]);
   });
 
+  it('the watcher event for our own save does not prompt (Update009)', async () => {
+    const { session, fs, conflicts } = setup({ 'main.tex': ROOT });
+    await session.load();
+    session.setText('main.tex', 'mine');
+    // the watcher fires after the write lands but before saveGuarded resolves
+    const inner = fs.saveGuarded.bind(fs);
+    let check: Promise<void> | undefined;
+    fs.saveGuarded = async (path, text, expected) => {
+      const r = await inner(path, text, expected);
+      check = session.checkExternal([path]);
+      await check;
+      return r;
+    };
+    expect(await session.save('main.tex')).toBe('saved');
+    await check;
+    expect(conflicts).toEqual([]);
+    expect(session.dirtyPaths()).toEqual([]);
+  });
+
+  it('typing during a save keeps the newer text dirty (Update009)', async () => {
+    const { session, fs } = setup({ 'main.tex': ROOT });
+    await session.load();
+    session.setText('main.tex', 'v1');
+    const inner = fs.saveGuarded.bind(fs);
+    fs.saveGuarded = async (path, text, expected) => {
+      const r = await inner(path, text, expected);
+      session.setText('main.tex', 'v2');
+      return r;
+    };
+    expect(await session.save('main.tex')).toBe('saved');
+    expect(fs.files.get('main.tex')).toBe('v1');
+    expect(session.dirtyPaths()).toEqual(['main.tex']);
+  });
+
+  it('a disk change identical to the unsaved text is adopted without a prompt (Update009)', async () => {
+    const { session, fs, conflicts, reloaded } = setup({ 'main.tex': ROOT });
+    await session.load();
+    session.setText('main.tex', 'same');
+    fs.put('main.tex', 'same');
+    await session.checkExternal(['*']);
+    expect(conflicts).toEqual([]);
+    expect(reloaded).toEqual([]);
+    expect(session.dirtyPaths()).toEqual([]);
+  });
+
+  it('overlapping checks share one conflict prompt (Update009)', async () => {
+    const fsFiles = { 'main.tex': ROOT };
+    const fs = new MemoryFs(fsFiles);
+    let prompts = 0;
+    let answer: ((c: ConflictChoice) => void) | undefined;
+    const session = new ProjectSession(
+      fs,
+      {
+        conflict: () => {
+          prompts++;
+          return new Promise<ConflictChoice>((res) => (answer = res));
+        },
+        notice: () => undefined,
+      },
+      { reloaded: () => undefined, changed: () => undefined },
+    );
+    await session.load();
+    session.setText('main.tex', 'mine');
+    fs.put('main.tex', 'theirs');
+    const a = session.checkExternal(['main.tex']); // watcher
+    const b = session.checkExternal(); // app foreground
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prompts).toBe(1);
+    answer?.('keepMine');
+    await Promise.all([a, b]);
+    await session.checkExternal(); // a later check after "keep mine" stays quiet
+    expect(prompts).toBe(1);
+    expect(session.buffers.get('main.tex')?.text).toBe('mine');
+  });
+
   it('reports deletions and picks up new files', async () => {
     const { session, fs, notices } = setup({ 'main.tex': ROOT, 'old.tex': 'x' });
     await session.load();
