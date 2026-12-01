@@ -251,6 +251,10 @@
   .dt-problems li:hover {
     background: color-mix(in srgb, var(--dt-accent) 15%, transparent);
   }
+  .dt-outline li.active {
+    background: color-mix(in srgb, var(--dt-accent) 28%, transparent);
+    box-shadow: inset 3px 0 0 var(--dt-accent);
+  }
   .dt-ol-label,
   .dt-ol-figure,
   .dt-ol-table {

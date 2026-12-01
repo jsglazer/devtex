@@ -31,6 +31,9 @@ export function renderOutline(
         class: `dt-ol-${it.kind}`,
         style: `padding-left:${it.kind === 'section' || it.kind === 'frame' ? it.level * 10 : 70}px`,
         title: `${it.file}:${it.line}`,
+        'data-kind': it.kind,
+        'data-file': it.file,
+        'data-line': String(it.line),
       },
       label,
     );
@@ -38,6 +41,40 @@ export function renderOutline(
     list.append(li);
   }
   container.replaceChildren(el('div', { class: 'dt-pane-title' }, 'Outline'), list);
+}
+
+/**
+ * Index of the outline entry the cursor is in: the last section or frame of
+ * `file` that starts at or before `line`; -1 when the cursor is above the
+ * file's first heading.
+ */
+export function activeOutlineIndex(
+  items: readonly { kind: string; file: string; line: number }[],
+  file: string,
+  line: number,
+): number {
+  let best = -1;
+  let bestLine = -1;
+  items.forEach((it, i) => {
+    if (it.kind !== 'section' && it.kind !== 'frame') return;
+    if (it.file !== file || it.line > line || it.line < bestLine) return;
+    best = i;
+    bestLine = it.line;
+  });
+  return best;
+}
+
+/** Highlight (and scroll to) the outline entry the cursor is in. */
+export function highlightOutline(container: HTMLElement, file: string, line: number): void {
+  const lis = [...container.querySelectorAll<HTMLElement>('.dt-outline li')];
+  const items = lis.map((li) => ({
+    kind: li.dataset['kind'] ?? '',
+    file: li.dataset['file'] ?? '',
+    line: Number(li.dataset['line']),
+  }));
+  const active = activeOutlineIndex(items, file, line);
+  lis.forEach((li, i) => li.classList.toggle('active', i === active));
+  lis[active]?.scrollIntoView({ block: 'nearest' });
 }
 
 export interface Problem {

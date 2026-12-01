@@ -62,6 +62,7 @@ import { ProfileManager } from './profiles.js';
 import { domStyleSink } from './style-sink.js';
 import {
   formatHud,
+  highlightOutline,
   problemsFromDiagnostics,
   problemsFromLog,
   renderAccessory,
@@ -814,7 +815,15 @@ export class App {
 
   /** File ▸ Open File…: files and/or folders from disk (macOS), each in its project. */
   private async openFilesFromDisk(): Promise<void> {
-    const picked = await this.shell.pickFiles();
+    // start the panel in the current file's folder
+    const loc = this.editor.path === '' ? null : this.locate(this.editor.path);
+    const dir =
+      loc === null
+        ? undefined
+        : dirname(loc.rel) === '.'
+          ? loc.project.info.root
+          : `${loc.project.info.root}/${dirname(loc.rel)}`;
+    const picked = await this.shell.pickFiles(dir);
     if (picked === null) {
       // iOS: files come from the open vault folder, so pick that first
       await (this.active === null ? this.openProject() : this.quickOpen());
@@ -901,6 +910,8 @@ export class App {
   private onEdit(key: string, text: string): void {
     const loc = this.locate(key);
     if (loc === null) return;
+    // "Saved …" is stale once the file changes again
+    if ($('status-left').textContent?.startsWith('Saved ') === true) this.setStatus('');
     loc.project.session.setText(loc.rel, text);
     this.refreshPreview(false);
     this.renderTabsSoon();
@@ -919,6 +930,7 @@ export class App {
     this.syncTimer = setTimeout(() => {
       const path = this.locate(key)?.rel;
       if (path === undefined) return;
+      this.highlightOutline();
       const scroll = !this.lock.on;
       if (this.rightView() === 'pdf') this.pdf.reveal(path, line, { quiet: true, scroll });
       else this.preview.reveal(path, line, scroll);
@@ -1018,6 +1030,14 @@ export class App {
     const pane = $('outline');
     if (pane.hidden || this.root === '') return;
     renderOutline(pane, this.session.outline(this.root), (f, l) => this.jumpTo(f, l));
+    this.highlightOutline();
+  }
+
+  /** Mark the outline entry (section or frame) the cursor is in. */
+  private highlightOutline(): void {
+    const pane = $('outline');
+    if (pane.hidden || this.cur === '') return;
+    highlightOutline(pane, this.cur, this.editor.cursorLine());
   }
 
   private scheduleProblems(): void {

@@ -179,7 +179,8 @@ export interface Shell {
   /** Replace View ▸ Style Profile's entries with `items` (light and dark in one list), checking `checked`. No-op without an app menu. */
   setStyleProfileMenu(items: { id: string; label: string }[], checked: string): Promise<void>;
   /** File ▸ Open File…: native picker for files and folders, several at once (macOS); null when unsupported. */
-  pickFiles(): Promise<string[] | null>;
+  /** `dir`: folder the panel starts in (the current file's folder). */
+  pickFiles(dir?: string): Promise<string[] | null>;
   /** Open requests (project folder + file) for paths picked in Open File…. */
   resolveOpenPaths(paths: string[]): Promise<OpenRequest[]>;
   /** A watched project's files changed (`paths` project-relative; "*" = rescan everything). */

@@ -175,10 +175,10 @@ export const tauriShell: Shell = {
     if ((await platformInfo()).os === 'macos')
       await call<void>('set_style_profile_menu', { items, checked });
   },
-  pickFiles: async () => {
+  pickFiles: async (dir) => {
     if ((await platformInfo()).os !== 'macos') return null;
     // one native panel for files and folders (the dialog plugin offers one or the other)
-    return call<string[]>('pick_open_paths');
+    return call<string[]>('pick_open_paths', { dir: dir ?? null });
   },
   resolveOpenPaths: (paths) => call<OpenRequest[]>('resolve_open_paths', { paths }),
   onFsChanged: (cb) =>

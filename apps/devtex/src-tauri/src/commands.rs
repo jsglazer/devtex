@@ -836,12 +836,14 @@ pub fn resolve_open_paths(paths: Vec<String>) -> Vec<OpenRequest> {
 /// several at once. Returns the chosen absolute paths (empty when cancelled);
 /// `resolve_open_paths` turns them into open requests.
 #[tauri::command]
-pub async fn pick_open_paths(app: AppHandle) -> AppResult<Vec<String>> {
+pub async fn pick_open_paths(app: AppHandle, dir: Option<String>) -> AppResult<Vec<String>> {
     #[cfg(target_os = "macos")]
     {
+        // start in `dir` (the current file's folder) when it is an existing folder
+        let dir = dir.filter(|d| std::path::Path::new(d).is_dir());
         let (tx, rx) = tokio::sync::oneshot::channel();
         app.run_on_main_thread(move || {
-            let _ = tx.send(run_open_panel());
+            let _ = tx.send(run_open_panel(dir.as_deref()));
         })
         .map_err(|e| AppError::Io {
             message: e.to_string(),
@@ -852,7 +854,7 @@ pub async fn pick_open_paths(app: AppHandle) -> AppResult<Vec<String>> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = app;
+        let _ = (app, dir);
         Err(AppError::NotSupported {
             message: "the file-or-folder panel is macOS-only".into(),
         })
@@ -860,10 +862,10 @@ pub async fn pick_open_paths(app: AppHandle) -> AppResult<Vec<String>> {
 }
 
 #[cfg(target_os = "macos")]
-fn run_open_panel() -> Vec<String> {
+fn run_open_panel(dir: Option<&str>) -> Vec<String> {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
-    use objc2_foundation::NSString;
+    use objc2_foundation::{NSString, NSURL};
     // run_on_main_thread guarantees the main thread; bail out rather than panic otherwise
     let Some(mtm) = MainThreadMarker::new() else {
         return Vec::new();
@@ -872,6 +874,10 @@ fn run_open_panel() -> Vec<String> {
     panel.setCanChooseFiles(true);
     panel.setCanChooseDirectories(true);
     panel.setAllowsMultipleSelection(true);
+    if let Some(d) = dir {
+        let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(d), true);
+        panel.setDirectoryURL(Some(&url));
+    }
     panel.setMessage(Some(&NSString::from_str(
         "Open .tex/.bib files, or a project folder",
     )));
