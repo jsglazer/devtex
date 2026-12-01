@@ -24,7 +24,7 @@
     "@devtex/cm-latex": "workspace:*",
     "@devtex/core": "workspace:*",
     "@lezer/highlight": "1.2.5",
-    "@tauri-apps/api": "2.12.5",
+    "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.8.4",
     "pdfjs-dist": "6.5.438"
   },
