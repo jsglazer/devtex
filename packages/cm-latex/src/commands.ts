@@ -9,6 +9,7 @@ import {
   type TransactionSpec,
 } from '@codemirror/state';
 import { autoItemOnEnter, splitCursor } from '@devtex/core';
+import { wrapInsert } from './wrap.js';
 
 /** Minimal view surface so commands are testable without a DOM. */
 export interface CommandTarget {
@@ -54,10 +55,26 @@ export function wrapCommand(cmd: string): (view: CommandTarget) => boolean {
   };
 }
 
-/** Insert a template containing an optional `|` cursor marker, replacing the selection. */
-export function insertTemplate(view: CommandTarget, template: string): boolean {
-  const { text, cursor } = splitCursor(template);
+/**
+ * Insert a template containing an optional cursor marker (`|` by default).
+ * With text selected, the template wraps it: the selection goes where the
+ * marker is (an environment around selected lines, \section{selected}).
+ */
+export function insertTemplate(view: CommandTarget, template: string, marker = '|'): boolean {
   const { state } = view;
+  const main = state.selection.main;
+  if (!main.empty) {
+    wrapInsert(
+      { state, dispatch: (spec) => view.dispatch(state.update(spec)) },
+      main.from,
+      main.to,
+      template,
+      state.sliceDoc(main.from, main.to),
+      marker,
+    );
+    return true;
+  }
+  const { text, cursor } = splitCursor(template, marker);
   const indent = (() => {
     const line = state.doc.lineAt(state.selection.main.from);
     return /^[ \t]*/.exec(line.text)?.[0] ?? '';

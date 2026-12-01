@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-snippets-open"
+description = "Enables the snippets_open command without any pre-configured scope."
+commands.allow = ["snippets_open"]
+
+[[permission]]
+identifier = "deny-snippets-open"
+description = "Denies the snippets_open command without any pre-configured scope."
+commands.deny = ["snippets_open"]

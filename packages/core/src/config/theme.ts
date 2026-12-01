@@ -43,7 +43,7 @@ export const STYLE_VARIABLES: readonly StyleVariable[] = [
   v('--dt-fg', 'app', 'fg', 'Main text colour'),
   v('--dt-muted', 'app', 'muted', 'Secondary text (status bar, labels)'),
   v('--dt-border', 'app', 'border', 'Dividers and control borders'),
-  v('--dt-panel', 'app', 'panel', 'Toolbars, tab bars, Outline, Problems and status bar'),
+  v('--dt-panel', 'app', 'panel', 'Toolbars, tab bars, Outline, Log and status bar'),
   v('--dt-accent', 'app', 'accent', 'Accent colour (primary buttons, links, Beamer titles)'),
   v('--dt-accent-fg', 'app', 'fg-on-accent', 'Text drawn on the accent colour'),
   v('--dt-error', 'app', 'error', 'Errors, broken math, deleted diff lines, Beamer alerts'),

@@ -1,6 +1,7 @@
 /**
  * toolbars.json: customizable show/hide menu bars, each holding any command.
  */
+import { canonicalCommand } from './keymap.js';
 import { parseJsoncText, type Loaded } from './settings.js';
 
 export interface ToolbarItem {
@@ -40,7 +41,7 @@ export const DEFAULT_TOOLBARS: Toolbar[] = [
       { command: 'pane.togglePdf', label: 'PDF view' },
       SEP,
       { command: 'pane.toggleOutline', label: 'Outline' },
-      { command: 'pane.toggleProblems', label: 'Problems' },
+      { command: 'pane.toggleLog', label: 'Log' },
       { command: 'view.togglePreamble', label: 'Preamble' },
       { command: 'git.pushReview', label: 'Push' },
     ],
@@ -58,6 +59,7 @@ export const DEFAULT_TOOLBARS: Toolbar[] = [
       { command: 'palette.environments', label: 'Env' },
       { command: 'palette.size', label: 'Size' },
       { command: 'palette.alignment', label: 'Align' },
+      { command: 'insert.snippet', label: 'Snippet' },
     ],
   },
 ];
@@ -101,12 +103,13 @@ export function loadToolbars(
         items.push(SEP);
         return;
       }
-      const cmd =
+      const rawCmd =
         typeof it === 'string'
           ? it
           : typeof it === 'object' && it !== null
             ? (it as Record<string, unknown>)['command']
             : undefined;
+      const cmd = typeof rawCmd === 'string' ? canonicalCommand(rawCmd) : rawCmd;
       if (typeof cmd !== 'string') {
         errors.push(`toolbars.json[${i}].items[${k}]: missing command`);
         return;

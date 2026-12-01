@@ -24,6 +24,13 @@ export interface Settings {
   citations: {
     betterBibTex: boolean;
   };
+  snippets: {
+    /**
+     * Folder of snippet .tex files (macOS). Empty = iCloud Drive/DevTex/Snippets,
+     * shared by every Mac on the same iCloud account. `~` is the home folder.
+     */
+    folder: string;
+  };
   ui: {
     /** Whole-interface zoom (⌘+ / ⌘− / ⌘0), 0.5–3. */
     zoom: number;
@@ -47,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preview: { debounceMs: 120, timingHud: false },
   compile: { latexmkPath: '', badBoxes: 'none' },
   citations: { betterBibTex: true },
+  snippets: { folder: '' },
   ui: { zoom: 1, followSharedStyle: true, theme: 'default-light', themeDark: 'default-dark' },
 };
 

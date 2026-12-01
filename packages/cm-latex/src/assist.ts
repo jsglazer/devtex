@@ -6,12 +6,14 @@
 import {
   autocompletion,
   snippetCompletion,
+  startCompletion,
   type CompletionContext,
   type CompletionResult as CmResult,
   type Completion,
 } from '@codemirror/autocomplete';
 import { linter, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
 import type { Extension } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import {
   complete,
   diagnose,
@@ -21,6 +23,7 @@ import {
   type MacroSet,
 } from '@devtex/core';
 import { structureField } from './structure.js';
+import { pendingWrap, selectionWrap, wrapInsert } from './wrap.js';
 
 export interface ProjectKnowledge {
   labels(): readonly string[];
@@ -56,6 +59,19 @@ export function toCompletion(o: CompletionOption): Completion {
             : 'keyword',
   };
   if (o.detail !== undefined) base.detail = o.detail;
+  if (o.display !== undefined) base.displayLabel = o.display;
+  if (o.reopen === true)
+    return {
+      ...base,
+      apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+        view.dispatch({
+          changes: { from, to, insert: o.apply },
+          selection: { anchor: from + o.apply.length },
+          userEvent: 'input.complete',
+        });
+        startCompletion(view);
+      },
+    };
   if (o.apply.includes('|') || o.apply.includes('\n'))
     return snippetCompletion(toSnippet(o.apply), base);
   return { ...base, apply: o.apply };
@@ -75,12 +91,29 @@ export function latexCompletionSource(knowledge: ProjectKnowledge) {
     });
     if (r === null) return null;
     if (r.from === ctx.pos && !ctx.explicit && r.options.length === 0) return null;
+    // text selected when `\` was typed over it: accepting wraps it (\textbf{text})
+    const wrap = pendingWrap(ctx.state);
+    const wrapping = wrap !== null && wrap.at === r.from;
     return {
       from: r.from,
       ...(r.to !== undefined ? { to: r.to } : {}),
-      options: r.options.slice(0, 200).map(toCompletion),
+      options: r.options
+        .slice(0, 200)
+        .map((o) =>
+          wrapping && o.reopen !== true ? toWrapCompletion(o, wrap.text) : toCompletion(o),
+        ),
       validFor: /^[\w:@-]*$/,
     };
+  };
+}
+
+/** A completion that inserts its template around `text` (the selection the `\\` replaced). */
+function toWrapCompletion(o: CompletionOption, text: string): Completion {
+  const c = toCompletion(o);
+  return {
+    ...c,
+    apply: (view: EditorView, _c: Completion, from: number, to: number) =>
+      wrapInsert(view, from, to, o.apply, text),
   };
 }
 
@@ -107,6 +140,7 @@ export function latexLinter(knowledge: ProjectKnowledge): Extension {
 
 export function latexAssist(knowledge: ProjectKnowledge): Extension {
   return [
+    selectionWrap(),
     autocompletion({ override: [latexCompletionSource(knowledge)], activateOnTyping: true }),
     latexLinter(knowledge),
   ];

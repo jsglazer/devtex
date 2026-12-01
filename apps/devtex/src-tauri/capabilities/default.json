@@ -46,6 +46,9 @@
     "allow-resolve-open-paths",
     "allow-take-opened-paths",
     "allow-set-style-profile-check",
-    "allow-set-style-profile-menu"
+    "allow-set-style-profile-menu",
+    "allow-snippets-list",
+    "allow-snippets-seed",
+    "allow-snippets-open"
   ]
 }

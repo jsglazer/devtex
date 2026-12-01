@@ -150,6 +150,12 @@ export const tauriShell: Shell = {
         },
   configLocation: () => call<string>('config_location'),
   openConfigFolder: () => call<void>('open_config_folder'),
+  listSnippets: (folder) =>
+    call<{ location: string; files: { path: string; text: string }[] | null }>('snippets_list', {
+      folder,
+    }),
+  seedSnippets: (files) => call<void>('snippets_seed', { files }),
+  openSnippetsFolder: (folder) => call<void>('snippets_open', { folder }),
   systemAppearance: async () => {
     const a = await call<string | null>('system_appearance').catch(() => null);
     return a === 'dark' || a === 'light' ? a : null;

@@ -112,6 +112,15 @@ export function isReserved(key: string): boolean {
   return n !== null && RESERVED.has(n);
 }
 
+/** Command ids that were renamed: old id → current id (old configs keep working). */
+export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
+  'pane.toggleProblems': 'pane.toggleLog',
+};
+
+export function canonicalCommand(id: string): string {
+  return COMMAND_ALIASES[id] ?? id;
+}
+
 /** Built-in default shortcuts; all checked against the reserved list by tests. */
 export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-b', command: 'format.bold' },
@@ -131,7 +140,7 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-2', command: 'pane.togglePreview' },
   { key: 'Mod-3', command: 'pane.togglePdf' },
   { key: 'Mod-4', command: 'pane.toggleOutline' },
-  { key: 'Mod-5', command: 'pane.toggleProblems' },
+  { key: 'Mod-5', command: 'pane.toggleLog' },
   { key: 'Mod-f', command: 'search.find' },
   { key: 'Mod-Alt-f', command: 'search.replace' },
   { key: 'Mod-g', command: 'search.next' },
@@ -144,6 +153,7 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-Shift-b', command: 'palette.environments' },
   { key: 'Mod-Shift-k', command: 'palette.size' },
   { key: 'Mod-Shift-l', command: 'palette.alignment' },
+  { key: 'Mod-Shift-i', command: 'insert.snippet' },
   { key: 'Mod-d', command: 'edit.selectNextOccurrence' },
   { key: 'Mod-Alt-ArrowUp', command: 'edit.addCursorAbove' },
   { key: 'Mod-Alt-ArrowDown', command: 'edit.addCursorBelow' },
@@ -192,7 +202,8 @@ export function loadKeymap(
         }
         const e = entry as Record<string, unknown>;
         const key = e['key'];
-        const command = e['command'];
+        const command =
+          typeof e['command'] === 'string' ? canonicalCommand(e['command']) : e['command'];
         if (typeof key !== 'string' || typeof command !== 'string') {
           errors.push(`keymap.json[${i}]: "key" and "command" must be strings`);
           return;

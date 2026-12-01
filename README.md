@@ -13,14 +13,17 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - Auto-`\item`: Enter inside `itemize`/`enumerate`/`description` starts a new item; Enter on an empty item ends the list.
 - Auto-`\end`: typing the closing `}` of `\begin{enumerate}` (or stepping over the one the editor inserted) adds `\end{enumerate}` on the line below, unless the environment is already closed. Picking an environment from completion inserts the whole `\begin`…`\end` block.
 - Completion for commands (including your own `\newcommand`s), environments, `\ref`/`\label` and `\cite` keys, plus grouped palettes for sectioning, environments, text size and alignment.
-- Diagnostics for undefined `\ref`s, unknown citekeys and structural errors, plus latexmk warnings on macOS.
-- Outline (sections, Beamer frames, figures, tables, labels) that updates as you type, file tabs, and a Problems panel. Outline titles show the text branch of `\texorpdfstring{…}{…}`. Frames are listed under their section, titled from `{…}`, `\frametitle` or `\titlepage`.
+- Every way of completing an environment inserts both tags, `\begin{…}` and `\end{…}`: typing `\begin{enum` and picking `enumerate`, picking `\begin` from the command list (the list then moves on to environment names), or typing the environment's name after a backslash (`\enum` offers `\begin{enumerate}`).
+- Wrap selected text: select it, type `\` and a command or environment name, then accept the completion. `\textb` → `\textbf{text}`, and `\enum` puts the selected lines inside `\begin{enumerate}`…`\end{enumerate}`. The environment, sectioning, size and alignment palettes and Insert Snippet… also wrap a selection instead of replacing it.
+- **Snippets:** a library of reusable text (Beamer slides, lists, figures, tables, …) inserted with Format ▸ Insert Snippet… (⇧⌘I, toolbar **Snippet**, or the Command Palette). Each snippet is a `.tex` file in `iCloud Drive/DevTex/Snippets/` (`~/Library/Mobile Documents/com~apple~CloudDocs/DevTex/Snippets`), so every Mac on the same iCloud account shares one library. The folder is created with starter snippets the first time. The file name is the snippet's name, sub-folders group snippets, an optional first line `% description: …` is shown in the picker, and `<cursor>` marks where the cursor (or the selected text) goes. Format ▸ Open Snippets Folder shows it in Finder; Reload Snippets picks up changes. Set `snippets.folder` in `settings.jsonc` to use another folder. iOS has the starter snippets only, because it cannot reach that iCloud Drive folder.
+- Diagnostics for undefined `\ref`s, unknown citekeys, structural errors and an inline `$` (or `$$`) left open in its paragraph, plus latexmk warnings on macOS.
+- Outline (sections, Beamer frames, figures, tables, labels) that updates as you type, file tabs, and a Log panel (compile errors and warnings, editor diagnostics and config problems). Outline titles show the text branch of `\texorpdfstring{…}{…}`. Frames are listed under their section, titled from `{…}`, `\frametitle` or `\titlepage`.
 - Renaming either end of an environment renames the other: change `\begin{enumerate}` to `\begin{itemize}` and the `\end` follows (and the other way round), in one undo step.
 - Move Line Up/Down (Edit menu, default ⌃⌥↑/⌃⌥↓, remappable in `keymap.json`) moves the current line or selected lines.
 - Word wrap on/off: View ▸ Toggle Word Wrap (⌥⌘W), saved to `settings.jsonc`.
-- Show/Hide Preamble (toolbar **Preamble**, View ▸ Show/Hide Preamble, ⌥⌘P) folds everything before `\begin{document}` into one line. The preamble is hidden by default when a file opens (`editor.hidePreamble`), and the **Preamble** button is highlighted while it is hidden.
+- Show/Hide Preamble (toolbar **Preamble**, View ▸ Show/Hide Preamble, ⌥⌘P) folds everything before `\begin{document}` into one line. The preamble is hidden by default when a file opens (`editor.hidePreamble`). The **Preamble** button is a plain button and does not stay highlighted.
 - Tabs show only the files you opened, each with a close button (×, File ▸ Close File, ⇧⌘W). File ▸ Open File… (⌘O and the Open toolbar button, macOS) is one panel that takes files and folders, several at once; a folder shows its main document. File ▸ Go to File… (⌘P) opens any other `.tex`/`.bib` file of the open folders. Every project file is still loaded, so the preview, labels and citations see the whole project.
-- Files from several folders can be open at once. Their tabs share one tab bar (labelled `file · folder` when more than one folder is open), and the preview, outline, Problems, PDF, Compile and Push follow the active tab's folder. A folder is closed when its last tab closes, unless it is the only one open.
+- Files from several folders can be open at once. Their tabs share one tab bar (labelled `file · folder` when more than one folder is open), and the preview, outline, Log, PDF, Compile and Push follow the active tab's folder. A folder is closed when its last tab closes, unless it is the only one open.
 - The version (e.g. `v1.0.11`) shows at the right end of the status bar.
 
 **Instant HTML preview (Live)**
@@ -41,7 +44,8 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - Compiles with your installed `latexmk` (found on your login shell PATH) using `-synctex=1 -interaction=nonstopmode -file-line-error`. Aux files go to `~/Library/Caches/DevTex/<project>/`; only the final PDF is copied next to the root `.tex`, so nothing extra enters your Obsidian vault.
 - pdf.js viewer with SyncTeX forward and inverse search, using a pure TypeScript SyncTeX parser (no `synctex` CLI). The highlight is clipped to the page. In Beamer, SyncTeX records a whole frame against its `\end{frame}` line, so forward search outlines the whole slide. A PDF already on disk when you open the project uses the SyncTeX data from its last DevTex compile, so sync works without recompiling.
 - If the PDF is deleted on disk, the PDF pane clears and prompts you to compile.
-- Clickable compile errors and warnings.
+- Clickable compile errors and warnings in the **Log** panel (View ▸ Toggle Log, ⌘5). The Log opens when a compile fails or reports errors, and closes again after a clean compile.
+- Errors point at the line where the problem *starts*, not only where TeX noticed it. A missing closing `$` is reported at the `$` that opened the math, instead of at the end of the paragraph. A missing `}` (runaway argument, "Paragraph ended before …") is reported at the unclosed `{`, and "`\begin{x}` ended by `\end{y}`" at the `\begin`. The entry also says where TeX stopped (e.g. "TeX noticed it at line 14") and quotes the source text near the error.
 - latexmk runs with `-norc`, so a `latexmkrc`/`.latexmkrc` inside a project folder (which latexmk would execute as Perl) is never run. Your own `~/.latexmkrc` and `~/.config/latexmk/latexmkrc` are still read (passed with `-r`).
 - Links in the Live preview are inert, MathJax's `html` extension (`\href`, `\style`, …) is off, and the app window refuses to navigate anywhere but the app itself.
 
@@ -65,15 +69,31 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 **Shortcuts and configuration**
 - The macOS menu is defined explicitly in Rust, so system shortcuts (⌘Q/W/C/V/X/Z/⇧Z/A/H/M, ⌘Tab, ⌘Space, …) are never taken by app commands.
 - Config files (JSONC) live in `~/Library/Application Support/DevTex/` on macOS and in the app container on iOS:
-  - `settings.jsonc`: word wrap, hidden preamble, preview debounce, timing HUD, latexmk path, bad-box reporting, interface zoom and the style choice (`ui.followSharedStyle`, `ui.theme`, `ui.themeDark`).
-  - `keymap.json`: `[{ "key": "Mod-Shift-b", "command": "palette.environments" }]`. Reserved keys are rejected and reported. Map a key to `""` to unbind it.
+  - `settings.jsonc`: word wrap, hidden preamble, preview debounce, timing HUD, latexmk path, bad-box reporting, snippets folder (`snippets.folder`), interface zoom and the style choice (`ui.followSharedStyle`, `ui.theme`, `ui.themeDark`).
+  - `keymap.json`: your own keyboard shortcuts (see **Changing keyboard shortcuts** below).
   - `toolbars.json`: show/hide toolbars holding any command. Use `"|"` (or `"-"`, or `{ "separator": true }`) as an item for a divider.
   - `recent.json`: the recent projects list, written by the app.
   - `syntax/*.json`: custom highlighting rules for LaTeX or embedded code. A rule may leave out `color` and `fontStyle`; it then only gets the class `.cm-dt-syn-<name>-<token>`, which a style profile can style.
   - `themes/user.css`: your CSS on top of any style profile, in DevTex only (see **Style profiles** below).
-- Invalid config never crashes the app: defaults are used and the problems appear in the Problems panel.
+- Invalid config never crashes the app: defaults are used and the problems appear in the Log panel.
 - The Settings dialog has the **Follow shared style** switch (on the Style profile heading line) and picks the light and dark style profiles: the Light list shows only light profiles and the Dark list only dark ones. A profile you pick shows in the main window straight away; **Save** keeps it and **Cancel** puts the saved style back. It has quick controls for the editor font, font size and highlight colours. It shows the config folder's path (selectable) with an **Open Config Folder** button (macOS).
 - Optional debug HUD (`preview.timingHud`) shows parse/render/typeset ms per edit.
+
+**Changing keyboard shortcuts** (the same steps are in Settings under *Keyboard shortcuts: how to change them*)
+1. Find the command's id: open the Command Palette (⇧⌘P). Each command shows its id on the right, e.g. `Command · format.bold`.
+2. Open the config folder (Settings ▸ **Open Config Folder**) and open `keymap.json` in any text editor. Create it if it isn't there.
+3. List only the shortcuts you want to change, as a JSON array:
+   ```json
+   [
+     { "key": "Mod-Shift-m", "command": "pane.toggleLog" },
+     { "key": "Mod-Alt-b", "command": "palette.environments" },
+     { "key": "Mod-Shift-b", "command": "" }
+   ]
+   ```
+   Keys are modifiers `Mod` (⌘), `Ctrl`, `Alt` (⌥) and `Shift`, joined with `-` and ending in the key: `Mod-Shift-k`, `Alt-ArrowUp`, `Mod-=`. An entry replaces DevTex's default for that key, and `""` removes a default.
+4. Save the file, then run **Reload Config Files** from the Command Palette (or restart DevTex).
+- Shortcuts work while the editor has focus. Pick keys no menu item shows, because a key used in the macOS menu bar keeps its menu action. System shortcuts (⌘Q, ⌘W, ⌘C/V/X/Z, ⌘A, ⌘H, ⌘M, ⌘Space, ⌘Tab, Ctrl-Space, …) are reserved and refused. Bad entries are skipped and listed in the Log, never applied.
+- The old command id `pane.toggleProblems` still works in `keymap.json` and `toolbars.json`; it now means `pane.toggleLog`.
 
 **iOS / iPadOS**
 - Pick your vault folder once. DevTex keeps a security-scoped bookmark and restores access on every launch before touching any file, and all reads and writes go through `NSFileCoordinator`.
@@ -92,7 +112,7 @@ DevTex's colours and fonts come from [DevStyle](https://github.com/jsglazer/devs
 - **View ▸ Style Profile** lists every available profile, light and dark together in one list sorted by name (Default Dark, Default Light, … Solarized Light), plus any custom profiles in the shared folder, and puts a check mark next to the one showing. Picking one (here or in **Select Style Profile…**) shows that profile in both light and dark mode; to switch between two profiles with macOS appearance again, pick a light and a dark profile in Settings. The list updates when profiles are added to or removed from the shared folder.
 - **Light and dark:** DevTex switches between the two profiles live when macOS changes appearance. Changes to `devstyle.json` or to the active profile, made by another app or by hand, apply within a moment. File ▸ Reload Config Files reloads them as well.
 - **Window appearance:** the profile's header (`appearance=light|dark`) sets the native window appearance (title bar, scroll bars, form controls), for example when a dark profile is used in light mode.
-- **Problems:** a missing or broken profile, or a bad `devstyle.json`, falls back to Default and is reported in Problems.
+- **Problems:** a missing or broken profile, or a bad `devstyle.json`, falls back to Default and is reported in the Log.
 - **iOS:** there is no shared folder, so DevTex uses DevStyle's built-in profiles with its own `ui.theme` / `ui.themeDark`, and the follow switch is hidden.
 - **`themes/user.css`** (in DevTex's config folder, optional) overrides any profile, in DevTex only. Set any `--dt-*` variable there, or add your own rules. The Settings dialog's font, size and highlight-colour controls write their values into a block that DevTex manages inside `user.css`, so profiles are never rewritten by the app. Anything outside that block is yours. Saving `user.css` reloads it automatically on macOS.
 - **Stacking order:** cascade layers, `@layer cm, app-base, ds-profile, app-override, user`. CodeMirror's own theme is lowest. DevTex's layout-only stylesheet and its `--dt-*` → `--ds-*` aliases come next, then the DevStyle profile, then `user.css`. A profile rule always wins over the built-in look, whatever its specificity.
@@ -100,10 +120,10 @@ DevTex's colours and fonts come from [DevStyle](https://github.com/jsglazer/devs
 - **Upgrading from 1.0.5 or 1.0.6:** DevTex's own `themes/*.css` profiles move to DevStyle the first time 1.0.7 runs.
   - Untouched copies of the shipped profiles are deleted, and DevStyle's built-in with the same name takes over. `Default Light` becomes `default-light`, and so on.
   - A profile you edited or made yourself becomes a DevStyle profile in the shared folder, named `<name>-devtex` (e.g. `paper-dark-devtex`, shown as "Paper Dark (DevTex)"). Its `--dt-*` values are renamed to their `--ds-*` tokens, and anything it doesn't set is filled in from the matching built-in. DevTex keeps showing it ("Use my own"), and other apps are left unchanged. The old file is then removed from `themes/`.
-  - Problems lists what moved.
+  - The Log lists what moved.
 - **Upgrading from 1.0.4 or earlier:** the old `colors` and `editor.fontFamily`/`fontSize`/`lineHeight` keys are removed from `settings.jsonc`. Values you had changed from their defaults go into `themes/user.css`.
 
-**Making a profile:** add `profiles/<id>.css` to the shared folder. It needs the DevStyle header and sets any `--ds-*` tokens; the [devstyle README](https://github.com/jsglazer/devstyle) lists every token. Then pick it in Settings. Tokens it leaves out keep the built-in Default's value, and DevTex lists them in Problems as missing.
+**Making a profile:** add `profiles/<id>.css` to the shared folder. It needs the DevStyle header and sets any `--ds-*` tokens; the [devstyle README](https://github.com/jsglazer/devstyle) lists every token. Then pick it in Settings. Tokens it leaves out keep the built-in Default's value, and DevTex lists them in the Log as missing.
 
 ```css
 /* devstyle: name="Ocean Dark" appearance=dark pair=default-light */
@@ -130,7 +150,7 @@ DevTex's colours and fonts come from [DevStyle](https://github.com/jsglazer/devs
 | `--dt-fg` | App | `--ds-fg` | Main text colour |
 | `--dt-muted` | App | `--ds-muted` | Secondary text (status bar, labels) |
 | `--dt-border` | App | `--ds-border` | Dividers and control borders |
-| `--dt-panel` | App | `--ds-panel` | Toolbars, tab bars, Outline, Problems and status bar |
+| `--dt-panel` | App | `--ds-panel` | Toolbars, tab bars, Outline, Log and status bar |
 | `--dt-accent` | App | `--ds-accent` | Accent colour (primary buttons, links, Beamer titles) |
 | `--dt-accent-fg` | App | `--ds-fg-on-accent` | Text drawn on the accent colour |
 | `--dt-error` | App | `--ds-error` | Errors, broken math, deleted diff lines, Beamer alerts |

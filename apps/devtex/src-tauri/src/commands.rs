@@ -481,6 +481,57 @@ pub async fn open_config_folder(app: AppHandle) -> AppResult<()> {
     }
 }
 
+fn snippets_dir(app: &AppHandle, folder: &str) -> AppResult<PathBuf> {
+    let home = app.path().home_dir().map_err(|e| AppError::Io {
+        message: e.to_string(),
+    })?;
+    crate::snippets::resolve_folder(folder, &home)
+}
+
+/// The snippet files in the folder named by `snippets.folder` ("" = iCloud Drive/DevTex/Snippets).
+#[tauri::command]
+pub async fn snippets_list(
+    app: AppHandle,
+    folder: String,
+) -> AppResult<crate::snippets::SnippetListing> {
+    let dir = snippets_dir(&app, &folder)?;
+    Ok(crate::snippets::SnippetListing {
+        location: dir.display().to_string(),
+        files: crate::snippets::list(&dir)?,
+    })
+}
+
+/// Create the default snippets folder (iCloud Drive/DevTex/Snippets) with
+/// starter files; never overwrites. A custom `snippets.folder` is never written.
+#[tauri::command]
+pub async fn snippets_seed(
+    app: AppHandle,
+    files: Vec<crate::snippets::SnippetFile>,
+) -> AppResult<()> {
+    crate::snippets::seed(&snippets_dir(&app, "")?, &files)
+}
+
+/// Show the snippets folder in Finder (macOS).
+#[tauri::command]
+pub async fn snippets_open(app: AppHandle, folder: String) -> AppResult<()> {
+    let dir = snippets_dir(&app, &folder)?;
+    #[cfg(target_os = "macos")]
+    {
+        std::fs::create_dir_all(&dir)?;
+        std::process::Command::new("/usr/bin/open")
+            .arg(&dir)
+            .status()?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = dir;
+        Err(AppError::NotSupported {
+            message: "Opening the snippets folder is macOS-only".into(),
+        })
+    }
+}
+
 /// Check the View ▸ Style Profile entry for profile `id` (e.g. "paper-dark")
 /// and uncheck the others; an id not in the menu unchecks all.
 /// A no-op where there is no app menu (iOS).
@@ -597,7 +648,7 @@ pub fn platform() -> PlatformInfo {
 }
 
 /// Commands registered with the app (also the ACL list in build.rs).
-pub const COMMANDS: [&str; 34] = [
+pub const COMMANDS: [&str; 37] = [
     "platform",
     "open_project",
     "close_project",
@@ -632,6 +683,9 @@ pub const COMMANDS: [&str; 34] = [
     "take_opened_paths",
     "set_style_profile_check",
     "set_style_profile_menu",
+    "snippets_list",
+    "snippets_seed",
+    "snippets_open",
 ];
 
 // ---------- Finder open requests (macOS) ----------

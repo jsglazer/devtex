@@ -23,6 +23,8 @@ export * from './autoend.js';
 export * from './completion-data.js';
 export * from './completion.js';
 export * from './diagnostics.js';
+export * from './errorlocate.js';
+export * from './snippets.js';
 export * from './outline.js';
 export * from './bibtex.js';
 export * from './bbt.js';

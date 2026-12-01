@@ -22,6 +22,7 @@ export * from './custom-syntax.js';
 export * from './env-rename.js';
 export * from './language.js';
 export * from './structure.js';
+export * from './wrap.js';
 
 export interface LatexOptions {
   knowledge?: ProjectKnowledge;

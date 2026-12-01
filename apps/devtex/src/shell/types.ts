@@ -156,6 +156,18 @@ export interface Shell {
   configLocation(): Promise<string>;
   /** Show the config folder in Finder (macOS). */
   openConfigFolder(): Promise<void>;
+  /**
+   * Snippet files (`.tex`, paths relative to the folder) in the folder named by
+   * the `snippets.folder` setting ("" = iCloud Drive/DevTex/Snippets); `files`
+   * is null when the folder does not exist (macOS).
+   */
+  listSnippets(
+    folder: string,
+  ): Promise<{ location: string; files: { path: string; text: string }[] | null }>;
+  /** Create the default snippets folder with starter files (never overwrites). */
+  seedSnippets(files: readonly { path: string; text: string }[]): Promise<void>;
+  /** Show the snippets folder in Finder (macOS). */
+  openSnippetsFolder(folder: string): Promise<void>;
   /** The system light/dark setting, ignoring any appearance forced on the window (null when unknown). */
   systemAppearance(): Promise<'light' | 'dark' | null>;
   /** Force the native window appearance (title bar, scroll bars, controls); null follows the system. */

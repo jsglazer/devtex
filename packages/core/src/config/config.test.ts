@@ -206,7 +206,7 @@ describe('toolbar separators', () => {
       'PDF view',
       '|',
       'Outline',
-      'Problems',
+      'Log',
       'Preamble',
       'Push',
     ]);

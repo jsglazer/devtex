@@ -19,6 +19,10 @@ export interface LogEntry {
   line: number;
   text: string;
   errorPosText?: string;
+  /** Where TeX noticed the error, when `line` was moved to where it starts (see errorlocate.ts). */
+  reportedLine?: number;
+  /** What was found at `line` (e.g. "$ opened here is never closed"). */
+  hint?: string;
 }
 
 export interface LogParseOptions {

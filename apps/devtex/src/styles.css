@@ -837,6 +837,37 @@
     word-break: break-all;
     flex: 1;
   }
+  .dt-help {
+    font-size: 12px;
+    color: var(--dt-muted);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .dt-help summary {
+    cursor: pointer;
+    color: var(--dt-fg);
+  }
+  .dt-help ol,
+  .dt-help ul {
+    margin: 0.4em 0;
+    padding-left: 1.4em;
+  }
+  .dt-help li {
+    margin: 0.2em 0;
+  }
+  .dt-help code,
+  .dt-help pre {
+    font-family: var(--dt-mono-font);
+    color: var(--dt-fg);
+  }
+  .dt-help pre {
+    margin: 0.4em 0;
+    padding: 6px 8px;
+    border: 1px solid var(--dt-border);
+    border-radius: 6px;
+    background: var(--dt-bg);
+    overflow-x: auto;
+  }
   .dt-field select {
     font: inherit;
     padding: 4px 6px;

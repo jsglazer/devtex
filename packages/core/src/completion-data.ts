@@ -239,9 +239,37 @@ export const PALETTE: PaletteGroup[] = [
   },
 ];
 
-/** Split an insert template at its `|` cursor marker. */
-export function splitCursor(template: string): { text: string; cursor: number } {
-  const i = template.indexOf('|');
+/** Split an insert template at its cursor marker (`|` by default). */
+export function splitCursor(template: string, marker = '|'): { text: string; cursor: number } {
+  const i = template.indexOf(marker);
   if (i === -1) return { text: template, cursor: template.length };
-  return { text: template.slice(0, i) + template.slice(i + 1), cursor: i };
+  return { text: template.slice(0, i) + template.slice(i + marker.length), cursor: i };
+}
+
+/**
+ * Fill a template's cursor marker with `selected` (wrapping it). Template
+ * newlines get the base `indent` of the line being inserted into; lines of
+ * the selection also get the marker line's own indentation (`  |` or
+ * `  \item |` inside an environment), so a wrapped block stays indented. Returns the text and the
+ * range the selection occupies in it (an empty range = the cursor).
+ */
+export function fillTemplate(
+  template: string,
+  selected: string,
+  indent = '',
+  marker = '|',
+): { text: string; from: number; to: number } {
+  const i = template.indexOf(marker);
+  const before = i === -1 ? template : template.slice(0, i);
+  const after = i === -1 ? '' : template.slice(i + marker.length);
+  const linePrefix = before.slice(before.lastIndexOf('\n') + 1);
+  const inner = before.includes('\n') ? (/^[ \t]*/.exec(linePrefix)?.[0] ?? '') : '';
+  const nl = (s: string, pad: string): string => s.replace(/\n/g, `\n${pad}`);
+  const head = nl(before, indent);
+  const sel = nl(selected, indent + inner);
+  // no marker: keep the selection after the inserted text rather than lose it
+  const join = i === -1 && selected !== '' ? ' ' : '';
+  const text = head + join + sel + nl(after, indent);
+  const from = head.length + join.length;
+  return { text, from, to: from + sel.length };
 }

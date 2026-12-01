@@ -17,6 +17,7 @@ pub mod ios_store;
 pub mod latexmk;
 pub mod menu;
 pub mod navguard;
+pub mod snippets;
 pub mod store;
 pub mod watcher;
 
@@ -134,6 +135,9 @@ pub fn run() {
             commands::take_opened_paths,
             commands::set_style_profile_check,
             commands::set_style_profile_menu,
+            commands::snippets_list,
+            commands::snippets_seed,
+            commands::snippets_open,
         ])
         .build(tauri::generate_context!());
     let app = match result {

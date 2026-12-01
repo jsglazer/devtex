@@ -3,6 +3,7 @@
  * \begin/\end, undefined \ref, unknown citekeys. latexmk log entries
  * supplement these on macOS (see latexlog.ts).
  */
+import { unclosedMath } from './errorlocate.js';
 import { analyzeStructure } from './matching.js';
 import { maskNonCode } from './text.js';
 
@@ -26,6 +27,15 @@ export interface DiagnosticsContext {
 export function diagnose(text: string, ctx: DiagnosticsContext): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const p of analyzeStructure(text).problems) {
+    out.push({
+      from: p.from,
+      to: p.to,
+      severity: 'error',
+      message: p.message,
+      source: 'structure',
+    });
+  }
+  for (const p of unclosedMath(text)) {
     out.push({
       from: p.from,
       to: p.to,

@@ -35,6 +35,9 @@ const COMMANDS: &[&str] = &[
     "take_opened_paths",
     "set_style_profile_check",
     "set_style_profile_menu",
+    "snippets_list",
+    "snippets_seed",
+    "snippets_open",
 ];
 
 fn main() {

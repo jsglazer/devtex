@@ -194,6 +194,15 @@ pub fn menu_spec() -> Vec<Submenu> {
                 ),
                 cmd("palette.size", "Text Size…", Some("CmdOrCtrl+Shift+K")),
                 cmd("palette.alignment", "Alignment…", Some("CmdOrCtrl+Shift+L")),
+                Item::Separator,
+                cmd(
+                    "insert.snippet",
+                    "Insert Snippet…",
+                    Some("CmdOrCtrl+Shift+I"),
+                ),
+                cmd("snippets.openFolder", "Open Snippets Folder", None),
+                cmd("snippets.reload", "Reload Snippets", None),
+                Item::Separator,
                 cmd(
                     "palette.open",
                     "Command Palette…",
@@ -234,11 +243,7 @@ pub fn menu_spec() -> Vec<Submenu> {
                 ),
                 cmd("pane.togglePdf", "Toggle PDF", Some("CmdOrCtrl+3")),
                 cmd("pane.toggleOutline", "Toggle Outline", Some("CmdOrCtrl+4")),
-                cmd(
-                    "pane.toggleProblems",
-                    "Toggle Problems",
-                    Some("CmdOrCtrl+5"),
-                ),
+                cmd("pane.toggleLog", "Toggle Log", Some("CmdOrCtrl+5")),
                 cmd(
                     "view.toggleToolbars",
                     "Show/Hide Toolbars",

@@ -14,6 +14,10 @@ export interface CompletionOption {
   /** Insert template; `|` marks the cursor. */
   apply: string;
   detail?: string;
+  /** Text shown in the list when it differs from `label` (which is what typing matches). */
+  display?: string;
+  /** Insert `apply` as-is, then open completion again (\begin → environment names). */
+  reopen?: boolean;
 }
 
 export interface CompletionResult {
@@ -122,6 +126,9 @@ export function complete(ctx: CompletionContext): CompletionResult | null {
       detail: 'user macro',
     }));
     const builtin = COMMANDS.map((c): CompletionOption => {
+      // \begin / \end go on to complete the environment name (and \begin's \end)
+      if (c.name === 'begin' || c.name === 'end')
+        return { label: `\\${c.name}`, kind: 'command', apply: `\\${c.name}{`, reopen: true };
       const o: CompletionOption = {
         label: `\\${c.name}`,
         kind: 'command',
@@ -135,8 +142,21 @@ export function complete(ctx: CompletionContext): CompletionResult | null {
       seen.has(o.label) ? false : (seen.add(o.label), true),
     );
     const matches = byPrefix(all, `\\${word}`);
-    if (matches.length === 0) return null;
-    return { from: ctx.pos - word.length - 1, options: matches };
+    // whole environments, \begin{…} through \end{…}, by name: \enum → enumerate
+    // (labelled \name so the editor's own filtering ranks it; shown as \begin{name})
+    const w = word.toLowerCase();
+    const envs = ENVIRONMENTS.filter(
+      (e) => w !== '' && e.toLowerCase().startsWith(w) && !seen.has(`\\${e}`),
+    ).map((e): CompletionOption => ({
+      label: `\\${e}`,
+      display: `\\begin{${e}}`,
+      kind: 'environment',
+      apply: envSnippet(e),
+      detail: 'environment',
+    }));
+    const options = [...matches, ...envs];
+    if (options.length === 0) return null;
+    return { from: ctx.pos - word.length - 1, options };
   }
   return null;
 }

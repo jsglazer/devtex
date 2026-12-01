@@ -19,9 +19,13 @@ import {
   loadRecent,
   loadSettings,
   loadSyntaxFile,
+  loadSnippets,
   loadToolbars,
   PALETTE,
   parseLatexLog,
+  refineLogEntries,
+  SAMPLE_SNIPPETS,
+  SNIPPET_CURSOR,
   parseMagicComments,
   pdfPathFor,
   removeRecent,
@@ -35,6 +39,7 @@ import {
   type PaletteGroup,
   type ProjectFileSystem,
   type Settings,
+  type Snippet,
   type SyntaxDefinition,
   type Toolbar,
 } from '@devtex/core';
@@ -158,6 +163,9 @@ export class App {
   private toolbars: Toolbar[] = [];
   private syntax: SyntaxDefinition[] = [];
   private configErrors: string[] = [];
+  /** Snippet library (snippets.folder; built-in samples on iOS); null until first loaded. */
+  private snippets: Snippet[] | null = null;
+  private snippetsLocation = '';
   private toolbarsHidden = false;
   private root = '';
   private bbt: BetterBibTexClient;
@@ -497,9 +505,7 @@ export class App {
     errors.push(...this.profiles.problems);
     this.configErrors = errors;
     if (errors.length > 0)
-      notice(
-        `Config problems: ${errors.length} (see Problems). Defaults are used for invalid values.`,
-      );
+      notice(`Config problems: ${errors.length} (see Log). Defaults are used for invalid values.`);
   }
 
   private async reloadConfig(): Promise<void> {
@@ -513,6 +519,7 @@ export class App {
     await this.applyZoom(this.settings.ui.zoom, false);
     this.renderToolbars();
     this.renderProblems();
+    this.snippets = null; // snippets.folder may have changed; re-read on next use
   }
 
   // ---------- style profiles ----------
@@ -591,7 +598,7 @@ export class App {
     void this.devstyle?.onChanged(() => void this.reapplyProfile());
   }
 
-  /** Re-apply the profile and refresh its problems in the Problems pane. */
+  /** Re-apply the profile and refresh its problems in the Log pane. */
   private async reapplyProfile(): Promise<void> {
     const before = new Set(this.profiles.problems);
     await this.applyProfile();
@@ -1084,7 +1091,11 @@ export class App {
           from: l.from,
           to: Math.max(l.to, l.from + 1),
           severity: e.type === 'error' ? 'error' : e.type === 'info' ? 'info' : 'warning',
-          message: `latexmk: ${e.text.trim()}`,
+          message: `latexmk: ${e.text.trim()}${
+            e.reportedLine !== undefined
+              ? `\n(starts here: ${e.hint ?? ''}; TeX noticed it at line ${e.reportedLine})`
+              : ''
+          }`,
         };
       });
   }
@@ -1132,9 +1143,16 @@ export class App {
         engineOf(magic),
         this.settings.compile.latexmkPath,
       );
-      p.logEntries = parseLatexLog(out.log, `${p.info.root}/${root}`, {
-        badBoxes: this.settings.compile.badBoxes,
-      });
+      // point each error at the line where it starts (an unclosed $ or {), not where TeX noticed it
+      p.logEntries = refineLogEntries(
+        parseLatexLog(out.log, `${p.info.root}/${root}`, {
+          badBoxes: this.settings.compile.badBoxes,
+        }),
+        (abs) =>
+          abs.startsWith(`${p.info.root}/`)
+            ? p.session.buffers.get(abs.slice(p.info.root.length + 1))?.text
+            : undefined,
+      );
       const errs = p.logEntries.filter((e) => e.type === 'error').length;
       this.setStatus(
         out.ok
@@ -1144,7 +1162,8 @@ export class App {
       // the user may have switched to another folder's tab while it compiled
       if (out.pdf !== null && this.active === p && this.root === root)
         await this.loadPdf(out.synctex);
-      if (!out.ok && this.active === p) this.showPane('problems', true);
+      // the Log opens when the compile fails (or reports errors) and closes once it succeeds cleanly
+      if (this.active === p) this.showPane('problems', !out.ok || errs > 0);
     } catch (e) {
       notice(errorText(e));
       this.setStatus('Compile failed.');
@@ -1257,9 +1276,18 @@ export class App {
         value: `${g.id}:${i}`,
       })),
     );
-    if (group === undefined)
+    if (group === undefined) {
+      // the id is what keymap.json and toolbars.json use
       for (const c of this.commands.list())
-        items.push({ label: c.title, detail: 'Command', value: `cmd:${c.id}` });
+        items.push({ label: c.title, detail: `Command · ${c.id}`, value: `cmd:${c.id}` });
+      (await this.loadSnippetLibrary()).forEach((sn, i) =>
+        items.push({
+          label: sn.name,
+          detail: `Snippet${sn.description !== '' ? ` · ${sn.description}` : ''}`,
+          value: `snip:${i}`,
+        }),
+      );
+    }
     const pick = await pickDialog(
       group === undefined ? 'Command palette' : (groups[0]?.title ?? ''),
       items,
@@ -1269,12 +1297,69 @@ export class App {
       this.commands.run(pick.slice(4));
       return;
     }
+    if (pick.startsWith('snip:')) {
+      const sn = this.snippets?.[Number(pick.slice(5))];
+      if (sn !== undefined) this.insertSnippet(sn);
+      return;
+    }
     const [gid, idx] = pick.split(':');
     const item = PALETTE.find((g) => g.id === gid)?.items[Number(idx)];
     if (item) {
       insertTemplate(this.editor.view, item.insert);
       this.editor.view.focus();
     }
+  }
+
+  /**
+   * The snippet library: `.tex` files in snippets.folder (default iCloud
+   * Drive/DevTex/Snippets, created with starter files the first time). iOS
+   * cannot reach that folder and gets the starter snippets.
+   */
+  private async loadSnippetLibrary(): Promise<Snippet[]> {
+    if (this.snippets !== null) return this.snippets;
+    if (this.platform.os === 'ios') {
+      this.snippetsLocation = 'built-in';
+      this.snippets = loadSnippets(SAMPLE_SNIPPETS);
+      return this.snippets;
+    }
+    const folder = this.settings.snippets.folder;
+    try {
+      let listing = await this.shell.listSnippets(folder);
+      if (listing.files === null && folder.trim() === '') {
+        await this.shell.seedSnippets(SAMPLE_SNIPPETS);
+        listing = await this.shell.listSnippets(folder);
+      }
+      this.snippetsLocation = listing.location;
+      if (listing.files === null) notice(`Snippets folder not found: ${listing.location}`);
+      this.snippets = loadSnippets(listing.files ?? []);
+    } catch (e) {
+      notice(`Could not read the snippets folder: ${errorText(e)}`);
+      this.snippets = [];
+    }
+    return this.snippets;
+  }
+
+  /** Insert Snippet…: pick one; selected text goes where the snippet's <cursor> is. */
+  private async pickSnippet(): Promise<void> {
+    const list = await this.loadSnippetLibrary();
+    if (list.length === 0) {
+      notice(
+        `No snippets yet. Add .tex files to ${this.snippetsLocation || 'the snippets folder'} (Format ▸ Open Snippets Folder).`,
+        8000,
+      );
+      return;
+    }
+    const pick = await pickDialog(
+      'Insert Snippet',
+      list.map((sn, i) => ({ label: sn.name, detail: sn.description, value: String(i) })),
+    );
+    const sn = pick === null ? undefined : list[Number(pick)];
+    if (sn !== undefined) this.insertSnippet(sn);
+  }
+
+  private insertSnippet(sn: Snippet): void {
+    insertTemplate(this.editor.view, sn.body, SNIPPET_CURSOR);
+    this.editor.view.focus();
   }
 
   private showPane(id: 'outline' | 'problems', force?: boolean): void {
@@ -1412,9 +1497,7 @@ export class App {
       run: () => {
         if (!ed().togglePreamble())
           notice('This file has no preamble (no \\begin{document} after line 2).');
-        this.updateToggles();
       },
-      pressed: () => this.editor.preambleHidden(),
     });
     c.register({ id: 'file.openFile', title: 'Open File…', run: () => this.openFilesFromDisk() });
     c.register({ id: 'file.quickOpen', title: 'Go to File…', run: () => this.quickOpen() });
@@ -1519,9 +1602,35 @@ export class App {
       run: () => this.showPane('outline'),
     });
     c.register({
-      id: 'pane.toggleProblems',
-      title: 'Toggle Problems',
+      id: 'pane.toggleLog',
+      title: 'Toggle Log',
       run: () => this.showPane('problems'),
+    });
+    c.register({
+      id: 'insert.snippet',
+      title: 'Insert Snippet…',
+      run: () => this.pickSnippet(),
+    });
+    c.register({
+      id: 'snippets.openFolder',
+      title: 'Open Snippets Folder',
+      run: () =>
+        void this.shell
+          .openSnippetsFolder(this.settings.snippets.folder)
+          .then(() => (this.snippets = null))
+          .catch((e: unknown) => notice(errorText(e))),
+      available: () => this.platform.os !== 'ios',
+    });
+    c.register({
+      id: 'snippets.reload',
+      title: 'Reload Snippets',
+      run: () => {
+        this.snippets = null;
+        void this.loadSnippetLibrary().then((list) =>
+          notice(`${list.length} snippet(s) from ${this.snippetsLocation}`),
+        );
+      },
+      available: () => this.platform.os !== 'ios',
     });
     c.register({
       id: 'view.toggleToolbars',

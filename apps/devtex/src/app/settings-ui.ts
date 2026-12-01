@@ -298,6 +298,7 @@ export function settingsDialog(input: SettingsDialogInput): Promise<SettingsDial
         'Config folder: settings.jsonc, keymap.json, toolbars.json, syntax/*.json and themes/user.css',
       ),
       el('div', { class: 'dt-field row' }, path, ...(openBtn === null ? [] : [openBtn])),
+      keyBindingHelp(),
       ...(input.sharedLocation === null
         ? []
         : [
@@ -350,4 +351,77 @@ export function settingsDialog(input: SettingsDialogInput): Promise<SettingsDial
       });
     });
   });
+}
+
+/** How to change keyboard shortcuts (keymap.json), shown in Settings. */
+function keyBindingHelp(): HTMLElement {
+  const code = (t: string): HTMLElement => el('code', {}, t);
+  const li = (...c: (Node | string)[]): HTMLElement => el('li', {}, ...c);
+  return el(
+    'details',
+    { class: 'dt-help' },
+    el('summary', {}, 'Keyboard shortcuts: how to change them'),
+    el(
+      'ol',
+      {},
+      li(
+        'Find the command id: open the Command Palette (⌘⇧P). Each command shows its id on the right, e.g. ',
+        code('Command · format.bold'),
+        '.',
+      ),
+      li(
+        'Click Open Config Folder (above) and open ',
+        code('keymap.json'),
+        ' in any text editor. Create the file if it is not there.',
+      ),
+      li(
+        'List only the shortcuts you want to change, as a JSON array. Each entry is ',
+        code('{ "key": "…", "command": "…" }'),
+        ':',
+      ),
+    ),
+    el(
+      'pre',
+      {},
+      [
+        '[',
+        '  { "key": "Mod-Shift-m", "command": "pane.toggleLog" },',
+        '  { "key": "Mod-Alt-b",   "command": "palette.environments" },',
+        '  { "key": "Mod-Shift-b", "command": "" }',
+        ']',
+      ].join('\n'),
+    ),
+    el(
+      'ul',
+      {},
+      li(
+        'Keys: modifiers ',
+        code('Mod'),
+        ' (⌘), ',
+        code('Ctrl'),
+        ', ',
+        code('Alt'),
+        ' (⌥), ',
+        code('Shift'),
+        ', joined with ',
+        code('-'),
+        ' and ending in the key: ',
+        code('Mod-Shift-k'),
+        ', ',
+        code('Alt-ArrowUp'),
+        ', ',
+        code('Mod-='),
+        '.',
+      ),
+      li(
+        'An entry replaces DevTex’s default for that key. Map a key to "" to remove a default. Shortcuts work while the editor has focus.',
+      ),
+      li(
+        'Save the file, then run Reload Config Files from the Command Palette (or restart DevTex). Mistakes never break the app: bad entries are skipped and listed in the Log.',
+      ),
+      li(
+        'Choose keys that no menu item shows: a key the macOS menu bar uses keeps its menu action. System shortcuts (⌘Q, ⌘W, ⌘C/V/X/Z, ⌘A, ⌘H, ⌘M, ⌘Space, ⌘Tab, Ctrl-Space, …) are reserved and refused.',
+      ),
+    ),
+  );
 }

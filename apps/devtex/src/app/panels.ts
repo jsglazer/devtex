@@ -1,4 +1,4 @@
-/** Outline, problems, toolbars, file tabs, status bar and the iOS keyboard accessory bar. */
+/** Outline, Log (problems), toolbars, file tabs, status bar and the iOS keyboard accessory bar. */
 import {
   isSeparator,
   type Diagnostic,
@@ -52,11 +52,18 @@ export function problemsFromLog(
   entries: LogEntry[],
   toRel: (abs: string) => string | null,
 ): Problem[] {
-  // Info entries (package/font info) are noise in the Problems list.
+  // Info entries (package/font info) are noise in the Log list.
   return entries.flatMap((e) => {
     if (e.type === 'info') return [];
     const file = toRel(e.file) ?? e.file;
-    return [{ severity: e.type, file, line: e.line, message: e.text.trim(), source: 'latexmk' }];
+    let message = e.text.trim();
+    // where TeX stopped reading: "l.12 \foo" → near "\foo"
+    if (e.type === 'error' && e.errorPosText !== undefined && e.errorPosText.trim() !== '')
+      message += ` — near “${e.errorPosText.trim()}”`;
+    // the line was moved to where the problem starts (errorlocate.ts)
+    if (e.reportedLine !== undefined)
+      message += ` — starts here (${e.hint ?? 'opened here'}); TeX noticed it at line ${e.reportedLine}`;
+    return [{ severity: e.type, file, line: e.line, message, source: 'latexmk' }];
   });
 }
 
@@ -79,7 +86,7 @@ export function renderProblems(
   groups: { title: string; problems: Problem[] }[],
   onPick: (file: string, line: number) => void,
 ): void {
-  const children: Node[] = [el('div', { class: 'dt-pane-title' }, 'Problems')];
+  const children: Node[] = [el('div', { class: 'dt-pane-title' }, 'Log')];
   for (const g of groups) {
     if (g.problems.length === 0) continue;
     children.push(el('div', { class: 'dt-problem-group' }, `${g.title} (${g.problems.length})`));
@@ -96,7 +103,8 @@ export function renderProblems(
     }
     children.push(ul);
   }
-  if (children.length === 1) children.push(el('div', { class: 'dt-muted' }, 'No problems.'));
+  if (children.length === 1)
+    children.push(el('div', { class: 'dt-muted' }, 'No errors or warnings.'));
   container.replaceChildren(...children);
 }
 
