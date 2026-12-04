@@ -218,8 +218,8 @@ importers:
         specifier: 6.7.6
         version: 6.7.6
       '@codemirror/view':
-        specifier: 6.43.15
-        version: 6.43.15
+        specifier: 6.44.2
+        version: 6.44.2
       '@devstyle/web':
         specifier: github:jsglazer/devstyle#1.0.4&path:packages/web
         version: https://codeload.github.com/jsglazer/devstyle/tar.gz/e76dd4a80479e3d9e9ad2c2b17b54a140ef5db32#path:packages/web
@@ -277,8 +277,8 @@ importers:
         specifier: 6.7.6
         version: 6.7.6
       '@codemirror/view':
-        specifier: 6.43.15
-        version: 6.43.15
+        specifier: 6.44.2
+        version: 6.44.2
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
@@ -333,8 +333,8 @@ importers:
         specifier: 6.7.6
         version: 6.7.6
       '@codemirror/view':
-        specifier: 6.43.15
-        version: 6.43.15
+        specifier: 6.44.2
+        version: 6.44.2
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
@@ -343,7 +343,7 @@ importers:
         version: 0.28.2
       obsidian:
         specifier: 1.14.4
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.15)
+        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)
 
 packages:
 
@@ -377,8 +377,8 @@ packages:
   '@codemirror/streamparser@6.0.0':
     resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
 
-  '@codemirror/view@6.43.15':
-    resolution: {integrity: sha512-HHsfpqFeHyXLs983pSRe38Xajs0vFWZQ2BuX0m7Ki8w3jZ5iD8cuR3lBz2/5/X53Dhf32SBHKh6rtSTB6tKeGw==}
+  '@codemirror/view@6.44.2':
+    resolution: {integrity: sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg==}
 
   '@devstyle/web@https://codeload.github.com/jsglazer/devstyle/tar.gz/e76dd4a80479e3d9e9ad2c2b17b54a140ef5db32#path:packages/web':
     resolution: {gitHosted: true, integrity: sha512-8pW/xODMaKAQHdLvXm9oEIiQxq1ZPDFG7yuBqWVL8n+K13FBmPDqmA9d/gf6HdQMp14aAqBJ4IsPHlEtmn+sRQ==, path: packages/web, tarball: https://codeload.github.com/jsglazer/devstyle/tar.gz/e76dd4a80479e3d9e9ad2c2b17b54a140ef5db32}
@@ -1718,21 +1718,21 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.6
 
   '@codemirror/commands@6.11.1':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.6
 
   '@codemirror/language@6.13.1':
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.6
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
@@ -1745,13 +1745,13 @@ snapshots:
   '@codemirror/lint@6.9.8':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.2
       crelt: 1.0.7
 
   '@codemirror/search@6.7.2':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.2
       crelt: 1.0.7
 
   '@codemirror/state@6.7.6':
@@ -1760,7 +1760,7 @@ snapshots:
 
   '@codemirror/streamparser@6.0.0': {}
 
-  '@codemirror/view@6.43.15':
+  '@codemirror/view@6.44.2':
     dependencies:
       '@codemirror/state': 6.7.6
       crelt: 1.0.7
@@ -2709,10 +2709,10 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  obsidian@1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.15):
+  obsidian@1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.44.2):
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.43.15
+      '@codemirror/view': 6.44.2
       '@types/codemirror': 5.60.8
       moment: 2.31.0
 
