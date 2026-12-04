@@ -74,8 +74,10 @@ interface Target {
 
 /**
  * Replace [from, to) with `template` (cursor marker `marker`), putting `text`
- * at the marker and selecting it. Template lines are indented like the line
- * they start on; a multi-line `text` is re-indented to the marker's column.
+ * at the marker. `cursor` 'select' selects the wrapped text (palettes,
+ * snippets); 'after' leaves the cursor just past the whole wrapper (the `\`
+ * typed over a selection). Template lines are indented like the line they
+ * start on; a multi-line `text` is re-indented to the marker's column.
  */
 export function wrapInsert(
   view: Target,
@@ -84,6 +86,7 @@ export function wrapInsert(
   template: string,
   text: string,
   marker = '|',
+  cursor: 'select' | 'after' = 'select',
 ): void {
   const { state } = view;
   const line = state.doc.lineAt(from);
@@ -111,7 +114,10 @@ export function wrapInsert(
   const start = from + lead.length;
   view.dispatch({
     changes: { from, to, insert: lead + filled.text + trail },
-    selection: EditorSelection.range(start + filled.from, start + filled.to),
+    selection:
+      cursor === 'after'
+        ? EditorSelection.cursor(start + filled.text.length)
+        : EditorSelection.range(start + filled.from, start + filled.to),
     effects: clearWrap.of(null),
     userEvent: 'input.complete',
     scrollIntoView: true,

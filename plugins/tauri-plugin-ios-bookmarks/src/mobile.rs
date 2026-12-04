@@ -4,7 +4,9 @@ use tauri::{
     AppHandle, Runtime,
 };
 
-use crate::{Error, FileData, FileStat, Listing, PathArgs, Result, VaultFolder, WriteArgs};
+use crate::{
+    Error, FileData, FileStat, Listing, PathArgs, PrintPdfArgs, Result, VaultFolder, WriteArgs,
+};
 
 #[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_plugin_ios_bookmarks);
@@ -69,5 +71,21 @@ impl<R: Runtime> IosBookmarks<R> {
         self.0
             .run_mobile_plugin("list", PathArgs { path: path.into() })
             .map_err(Into::into)
+    }
+    /// Show the print sheet for the webview's content (its print stylesheet applies).
+    pub fn print_view(&self) -> Result<()> {
+        let _: serde::de::IgnoredAny = self.0.run_mobile_plugin("printView", ())?;
+        Ok(())
+    }
+    /// Show the print sheet for a PDF.
+    pub fn print_pdf(&self, bytes: &[u8], name: &str) -> Result<()> {
+        let _: serde::de::IgnoredAny = self.0.run_mobile_plugin(
+            "printPdf",
+            PrintPdfArgs {
+                data: b64_encode(bytes),
+                name: name.into(),
+            },
+        )?;
+        Ok(())
     }
 }

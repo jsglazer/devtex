@@ -33,6 +33,19 @@ export class OpenFiles {
     return this.files[i] ?? this.files[i - 1] ?? '';
   }
 
+  /**
+   * The tab `dir` steps from `current` (1 = right, -1 = left), wrapping
+   * around; the first or last tab when `current` has none. Null when no tab
+   * is open.
+   */
+  neighbour(current: string, dir: 1 | -1): string | null {
+    const n = this.files.length;
+    if (n === 0) return null;
+    const i = this.files.indexOf(current);
+    if (i === -1) return (dir === 1 ? this.files[0] : this.files[n - 1]) ?? null;
+    return this.files[(i + dir + n) % n] ?? null;
+  }
+
   /** Drop tabs whose files no longer exist (e.g. deleted on disk). */
   retain(exists: (path: string) => boolean): void {
     this.files = this.files.filter(exists);

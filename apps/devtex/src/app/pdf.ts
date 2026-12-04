@@ -98,6 +98,11 @@ export class PdfPane {
     await this.render();
   }
 
+  /** The loaded PDF's bytes (for printing), or null when none is loaded. */
+  async bytes(): Promise<Uint8Array | null> {
+    return this.doc === null ? null : this.doc.getData();
+  }
+
   getZoom(): number {
     return this.zoom;
   }

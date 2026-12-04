@@ -32,4 +32,10 @@ impl<R: Runtime> IosBookmarks<R> {
     pub fn list(&self, _path: &str) -> Result<Listing> {
         Err(Error::Unsupported)
     }
+    pub fn print_view(&self) -> Result<()> {
+        Err(Error::Unsupported)
+    }
+    pub fn print_pdf(&self, _bytes: &[u8], _name: &str) -> Result<()> {
+        Err(Error::Unsupported)
+    }
 }

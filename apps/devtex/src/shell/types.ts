@@ -178,6 +178,12 @@ export interface Shell {
   setStyleProfileCheck(id: string): Promise<void>;
   /** Replace View ▸ Style Profile's entries with `items` (light and dark in one list), checking `checked`. No-op without an app menu. */
   setStyleProfileMenu(items: { id: string; label: string }[], checked: string): Promise<void>;
+  /** Menu-bar shortcuts from keymap.json (command id → accelerator or null); returns what wasn't applied. No-op without an app menu. */
+  setMenuAccelerators(accels: Record<string, string | null>): Promise<string[]>;
+  /** System print panel for the webview's content (the print stylesheet picks what shows). */
+  printPage(): Promise<void>;
+  /** System print panel for a PDF. */
+  printPdf(bytes: Uint8Array, name: string): Promise<void>;
   /** File ▸ Open File…: native picker for files and folders, several at once (macOS); null when unsupported. */
   /** `dir`: folder the panel starts in (the current file's folder). */
   pickFiles(dir?: string): Promise<string[] | null>;

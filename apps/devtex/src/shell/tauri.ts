@@ -47,6 +47,14 @@ function asShellError(e: unknown): ShellException {
   return new ShellException({ kind: 'io', message: String(e) });
 }
 
+/** Base64 of `bytes`, in chunks (a spread of a large array overflows the stack). */
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(cmd, args);
@@ -175,6 +183,12 @@ export const tauriShell: Shell = {
     if ((await platformInfo()).os === 'macos')
       await call<void>('set_style_profile_menu', { items, checked });
   },
+  setMenuAccelerators: async (accels) =>
+    (await platformInfo()).os === 'macos'
+      ? call<string[]>('set_menu_accelerators', { accels })
+      : [],
+  printPage: () => call<void>('print_page'),
+  printPdf: (bytes, name) => call<void>('print_pdf', { data: toBase64(bytes), name }),
   pickFiles: async (dir) => {
     if ((await platformInfo()).os !== 'macos') return null;
     // one native panel for files and folders (the dialog plugin offers one or the other)

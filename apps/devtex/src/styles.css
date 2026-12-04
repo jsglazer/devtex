@@ -420,6 +420,23 @@
   .dt-sc {
     font-variant: small-caps;
   }
+  /* ulem */
+  .dt-uuline {
+    text-decoration-style: double;
+  }
+  .dt-uwave {
+    text-decoration-style: wavy;
+  }
+  .dt-dashuline {
+    text-decoration-style: dashed;
+  }
+  .dt-dotuline {
+    text-decoration-style: dotted;
+  }
+  .dt-xout {
+    text-decoration: line-through;
+    text-decoration-style: double;
+  }
   .dt-sf {
     font-family: var(--dt-preview-heading-font);
   }
@@ -879,5 +896,70 @@
     border-radius: 6px;
     background: var(--dt-bg);
     color: var(--dt-fg);
+  }
+}
+
+/* File ▸ Print… (Update011): only #print-root prints, in black on white.
+   Unlayered so it wins over style profiles. */
+#print-root {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 0.5in;
+  }
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body.dt-printing > *:not(#print-root) {
+    display: none !important;
+  }
+  body.dt-printing #print-root {
+    display: block;
+    --dt-fg: #000;
+    --dt-bg: #fff;
+    --dt-panel: #f4f4f4;
+    --dt-border: #bbb;
+    --dt-muted: #555;
+    --dt-accent: #000;
+    --dt-preview-fg: #000;
+    --dt-preview-bg: #fff;
+    --dt-preview-math: #000;
+    --dt-preview-link: #000;
+    color: #000;
+    background: #fff;
+  }
+  #print-root .dt-print-title {
+    margin: 0 0 1em;
+    font: 600 10pt var(--dt-font, sans-serif);
+    color: #555;
+    border-bottom: 1px solid #bbb;
+    padding-bottom: 4px;
+  }
+  #print-root.dt-print-source pre {
+    margin: 0;
+    font-family: var(--dt-mono-font, monospace);
+    font-size: 9pt;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  #print-root.dt-print-preview .dt-print-body {
+    font-family: var(--dt-preview-font);
+    font-size: var(--dt-preview-size);
+    line-height: var(--dt-preview-line-height);
+  }
+  #print-root .dt-block:hover {
+    outline: none;
+  }
+  #print-root .dt-sync-highlight {
+    background: none !important;
+    outline: none !important;
+  }
+  #print-root .dt-heading {
+    break-after: avoid;
   }
 }

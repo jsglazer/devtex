@@ -49,6 +49,9 @@
     "allow-set-style-profile-menu",
     "allow-snippets-list",
     "allow-snippets-seed",
-    "allow-snippets-open"
+    "allow-snippets-open",
+    "allow-set-menu-accelerators",
+    "allow-print-page",
+    "allow-print-pdf"
   ]
 }

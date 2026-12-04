@@ -386,8 +386,9 @@ function keyBindingHelp(): HTMLElement {
       [
         '[',
         '  { "key": "Mod-Shift-m", "command": "pane.toggleLog" },',
-        '  { "key": "Mod-Alt-b",   "command": "palette.environments" },',
-        '  { "key": "Mod-Shift-b", "command": "" }',
+        '  { "key": "Mod-Shift-e", "command": "format.emph" },',
+        '  { "key": "Mod-Alt-e",   "command": "palette.environments" },',
+        '  { "key": "Mod-r",       "command": "" }',
         ']',
       ].join('\n'),
     ),
@@ -414,13 +415,13 @@ function keyBindingHelp(): HTMLElement {
         '.',
       ),
       li(
-        'An entry replaces DevTex’s default for that key. Map a key to "" to remove a default. Shortcuts work while the editor has focus.',
+        'An entry replaces DevTex’s default for that key. Map a key to "" to remove a default. A command can have several keys (Compile PDF has ⌘R and ⌘⇧B).',
       ),
       li(
         'Save the file, then run Reload Config Files from the Command Palette (or restart DevTex). Mistakes never break the app: bad entries are skipped and listed in the Log.',
       ),
       li(
-        'Choose keys that no menu item shows: a key the macOS menu bar uses keeps its menu action. System shortcuts (⌘Q, ⌘W, ⌘C/V/X/Z, ⌘A, ⌘H, ⌘M, ⌘Space, ⌘Tab, Ctrl-Space, …) are reserved and refused.',
+        'The menu bar follows keymap.json: a remapped command shows its new key in its menu, and a key you give to another command leaves its old menu item. Keys with ⇧ and a symbol (⇧⌘[ / ⇧⌘] switch tabs) work but are not shown in the menu. System shortcuts (⌘Q, ⌘W, ⌘C/V/X/Z, ⌘A, ⌘H, ⌘M, ⌘Space, ⌘Tab, ⌘,, Ctrl-Space, …) are reserved and refused.',
       ),
     ),
   );

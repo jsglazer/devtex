@@ -579,6 +579,100 @@ pub async fn set_style_profile_menu(
     Ok(())
 }
 
+/// Menu accelerators from keymap.json (command id → accelerator or none), so
+/// remapped keys show, and work, in the menu bar. Returns what was not
+/// applied. A no-op where there is no app menu (iOS).
+#[tauri::command]
+pub async fn set_menu_accelerators(
+    app: AppHandle,
+    accels: BTreeMap<String, Option<String>>,
+) -> AppResult<Vec<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(crate::menu::set_accelerators(&handle, &accels));
+        })
+        .map_err(|e| AppError::Io {
+            message: format!("menu: {e}"),
+        })?;
+        rx.await.map_err(|e| AppError::Io {
+            message: format!("menu: {e}"),
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, accels);
+        Ok(Vec::new())
+    }
+}
+
+fn print_error(e: impl std::fmt::Display) -> AppError {
+    AppError::Io {
+        message: format!("print: {e}"),
+    }
+}
+
+/// File ▸ Print… for the source or the live preview: the system print panel
+/// for the webview, whose print stylesheet shows only what is being printed.
+#[tauri::command]
+pub async fn print_page(webview: tauri::Webview) -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    webview
+        .with_webview(|pv| {
+            // SAFETY: Tauri runs this on the main thread with its live WKWebView.
+            unsafe { crate::print::print_webview(pv.inner()) }
+        })
+        .map_err(print_error)?;
+    #[cfg(target_os = "ios")]
+    {
+        use tauri_plugin_ios_bookmarks::IosBookmarksExt;
+        webview
+            .app_handle()
+            .ios_bookmarks()
+            .print_view()
+            .map_err(print_error)?;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = webview;
+    Ok(())
+}
+
+/// File ▸ Print… for the compiled PDF (base64 `data`), printed as a PDF.
+#[tauri::command]
+pub async fn print_pdf(webview: tauri::Webview, data: String, name: String) -> AppResult<()> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(print_error)?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = name;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        webview
+            .with_webview(move |pv| {
+                // SAFETY: Tauri runs this on the main thread with its live WKWebView.
+                let r = unsafe { crate::print::print_pdf(pv.inner(), &bytes) };
+                let _ = tx.send(r);
+            })
+            .map_err(print_error)?;
+        rx.await.map_err(print_error)?.map_err(print_error)?;
+    }
+    #[cfg(target_os = "ios")]
+    {
+        use tauri_plugin_ios_bookmarks::IosBookmarksExt;
+        webview
+            .app_handle()
+            .ios_bookmarks()
+            .print_pdf(&bytes, &name)
+            .map_err(print_error)?;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = (webview, bytes, name);
+    Ok(())
+}
+
 /// The system's light/dark setting, independent of any appearance DevTex
 /// forced on its window: "dark" or "light" on macOS, null elsewhere.
 #[tauri::command]
@@ -648,7 +742,7 @@ pub fn platform() -> PlatformInfo {
 }
 
 /// Commands registered with the app (also the ACL list in build.rs).
-pub const COMMANDS: [&str; 37] = [
+pub const COMMANDS: [&str; 40] = [
     "platform",
     "open_project",
     "close_project",
@@ -686,6 +780,9 @@ pub const COMMANDS: [&str; 37] = [
     "snippets_list",
     "snippets_seed",
     "snippets_open",
+    "set_menu_accelerators",
+    "print_page",
+    "print_pdf",
 ];
 
 // ---------- Finder open requests (macOS) ----------

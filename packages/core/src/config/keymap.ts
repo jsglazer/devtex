@@ -125,14 +125,17 @@ export function canonicalCommand(id: string): string {
 export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-b', command: 'format.bold' },
   { key: 'Mod-i', command: 'format.italic' },
-  { key: 'Mod-Shift-e', command: 'format.emph' },
   { key: 'Mod-Shift-t', command: 'format.texttt' },
   { key: 'Mod-s', command: 'file.save' },
   { key: 'Mod-o', command: 'file.openFile' },
   { key: 'Mod-Shift-o', command: 'file.openRecent' },
   { key: 'Mod-p', command: 'file.quickOpen' },
   { key: 'Mod-Shift-w', command: 'file.closeFile' },
+  // Update011: tab switching, as in Safari and Xcode
+  { key: 'Mod-Shift-[', command: 'tab.previous' },
+  { key: 'Mod-Shift-]', command: 'tab.next' },
   { key: 'Mod-r', command: 'compile.pdf' },
+  { key: 'Mod-Shift-b', command: 'compile.pdf' }, // Update011: build
   { key: 'Mod-Shift-r', command: 'compile.stop' },
   { key: 'Mod-j', command: 'sync.sourceToPreview' },
   { key: 'Mod-Shift-j', command: 'sync.sourceToPdf' },
@@ -150,7 +153,7 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-Alt-]', command: 'edit.unfold' },
   { key: 'Mod-Shift-p', command: 'palette.open' },
   { key: 'Mod-Shift-s', command: 'palette.sectioning' },
-  { key: 'Mod-Shift-b', command: 'palette.environments' },
+  { key: 'Mod-Shift-e', command: 'palette.environments' }, // Update011 (was ⇧⌘B; Emphasis lost ⇧⌘E)
   { key: 'Mod-Shift-k', command: 'palette.size' },
   { key: 'Mod-Shift-l', command: 'palette.alignment' },
   { key: 'Mod-Shift-i', command: 'insert.snippet' },
@@ -242,4 +245,108 @@ export function loadKeymap(
 /** Canonical key -> CodeMirror key string (`Cmd` -> `Mod`, `Alt` stays). */
 export function toCodeMirrorKey(canonical: string): string {
   return canonical.replace(/(^|-)Cmd(?=-)/, '$1Mod');
+}
+
+/**
+ * Canonical key -> Tauri/muda menu accelerator (`Cmd-Shift-b` ->
+ * `CmdOrCtrl+Shift+B`), or null when a macOS menu can't match it reliably:
+ * Shift with a non-letter key (⇧[ arrives as `{`), Fn/Globe keys, and keys
+ * muda has no name for. Such bindings still work, through the webview.
+ */
+export function toMenuAccelerator(canonical: string): string | null {
+  const parts = canonical.split(/-(?!$)/);
+  const key = parts.pop() ?? '';
+  const mods = parts;
+  if (mods.includes('Fn')) return null;
+  const letter = /^[a-z]$/.test(key);
+  if (mods.includes('Shift') && !letter && key.length === 1) return null;
+  const named: Record<string, string> = {
+    ArrowUp: 'Up',
+    ArrowDown: 'Down',
+    ArrowLeft: 'Left',
+    ArrowRight: 'Right',
+    Enter: 'Enter',
+    Escape: 'Escape',
+    Tab: 'Tab',
+    Space: 'Space',
+    Backspace: 'Backspace',
+    Delete: 'Delete',
+    Home: 'Home',
+    End: 'End',
+    PageUp: 'PageUp',
+    PageDown: 'PageDown',
+  };
+  let k: string | undefined;
+  if (letter) k = key.toUpperCase();
+  else if (/^[0-9`\\[\],./;'=-]$/.test(key)) k = key;
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(key)) k = key;
+  else k = named[key];
+  if (k === undefined) return null;
+  const out = [mods.includes('Cmd') ? 'CmdOrCtrl' : '', ...mods.filter((m) => m !== 'Cmd')];
+  return [...out.filter((m) => m !== ''), k].join('+');
+}
+
+/**
+ * The menu accelerator of every keymap-managed command (all commands with a
+ * default binding, plus any the user bound): its first binding a menu can
+ * show, or null to show none. keymap.json therefore decides the menu's keys:
+ * a remapped command's menu item follows it, and a key taken from a menu
+ * command is freed from its item.
+ */
+export function menuAccelerators(bindings: readonly KeyBinding[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const b of DEFAULT_KEYMAP) out[b.command] = null;
+  for (const b of bindings) if (!(b.command in out)) out[b.command] = null;
+  for (const b of bindings) {
+    if (out[b.command] !== null) continue;
+    const n = normalizeKey(b.key);
+    out[b.command] = n === null ? null : toMenuAccelerator(n);
+  }
+  return out;
+}
+
+const CODE_KEYS: Record<string, string> = {
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Backquote: '`',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Semicolon: ';',
+  Quote: "'",
+  Minus: '-',
+  Equal: '=',
+};
+
+/** The parts of a KeyboardEvent the keymap needs. */
+export interface KeyEventLike {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+/**
+ * Canonical key of a keydown (as `normalizeKey` writes bindings), using the
+ * physical key for letters, digits and punctuation so ⇧ and ⌥ don't change
+ * it (⌘⇧[ is `Cmd-Shift-[`, not `Cmd-Shift-{`). Null for a bare modifier.
+ */
+export function eventKey(ev: KeyEventLike): string | null {
+  if (['Meta', 'Control', 'Alt', 'Shift', 'CapsLock', 'Fn'].includes(ev.key)) return null;
+  let k: string;
+  if (/^Key[A-Z]$/.test(ev.code)) k = ev.code.slice(3).toLowerCase();
+  else if (/^Digit[0-9]$/.test(ev.code)) k = ev.code.slice(5);
+  else if (CODE_KEYS[ev.code] !== undefined) k = CODE_KEYS[ev.code] ?? '';
+  else if (ev.key === ' ') k = 'Space';
+  else k = ev.key;
+  const mods = [
+    ev.ctrlKey ? 'Ctrl' : '',
+    ev.altKey ? 'Alt' : '',
+    ev.shiftKey ? 'Shift' : '',
+    ev.metaKey ? 'Cmd' : '',
+  ].filter((m) => m !== '');
+  return normalizeKey([...mods, k].join('-'));
 }

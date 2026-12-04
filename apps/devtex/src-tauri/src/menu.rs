@@ -133,6 +133,8 @@ pub fn menu_spec() -> Vec<Submenu> {
                 cmd("file.quickOpen", "Go to File…", Some("CmdOrCtrl+P")),
                 cmd("file.save", "Save", Some("CmdOrCtrl+S")),
                 Item::Separator,
+                cmd("file.print", "Print…", None),
+                Item::Separator,
                 cmd("file.closeFile", "Close File", Some("CmdOrCtrl+Shift+W")),
                 Item::System(CloseWindow),
             ],
@@ -179,7 +181,7 @@ pub fn menu_spec() -> Vec<Submenu> {
             items: vec![
                 cmd("format.bold", "Bold", Some("CmdOrCtrl+B")),
                 cmd("format.italic", "Italic", Some("CmdOrCtrl+I")),
-                cmd("format.emph", "Emphasis", Some("CmdOrCtrl+Shift+E")),
+                cmd("format.emph", "Emphasis", None),
                 cmd("format.texttt", "Monospace", Some("CmdOrCtrl+Shift+T")),
                 Item::Separator,
                 cmd(
@@ -190,7 +192,7 @@ pub fn menu_spec() -> Vec<Submenu> {
                 cmd(
                     "palette.environments",
                     "Environments…",
-                    Some("CmdOrCtrl+Shift+B"),
+                    Some("CmdOrCtrl+Shift+E"),
                 ),
                 cmd("palette.size", "Text Size…", Some("CmdOrCtrl+Shift+K")),
                 cmd("palette.alignment", "Alignment…", Some("CmdOrCtrl+Shift+L")),
@@ -296,7 +298,15 @@ pub fn menu_spec() -> Vec<Submenu> {
         },
         Submenu {
             title: "Window",
-            items: vec![Item::System(Minimize), Item::System(Zoom)],
+            items: vec![
+                Item::System(Minimize),
+                Item::System(Zoom),
+                Item::Separator,
+                // ⇧⌘[ / ⇧⌘] (keymap.json): a macOS menu can't match a shifted
+                // bracket, so those keys are handled in the webview
+                cmd("tab.previous", "Show Previous Tab", None),
+                cmd("tab.next", "Show Next Tab", None),
+            ],
         },
     ]
 }
@@ -424,6 +434,69 @@ pub fn set_checked_choice<R: tauri::Runtime>(
         Some(menu) => walk(menu.items()?, prefix, id),
         None => Ok(()),
     }
+}
+
+/// Is `accel` one of the system items' accelerators (never given to an app command)?
+pub fn is_system_accelerator(accel: &str) -> bool {
+    SYSTEM_ACCELERATORS
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case(accel))
+}
+
+/// Set the accelerators of app command items from keymap.json (Update011):
+/// `accels` maps a command id to its accelerator, or None for none. Ids that
+/// are not app commands in the menu are ignored, and system accelerators are
+/// refused. Returns one message per accelerator that was not applied.
+#[cfg(target_os = "macos")]
+pub fn set_accelerators<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    accels: &std::collections::BTreeMap<String, Option<String>>,
+) -> Vec<String> {
+    use tauri::menu::MenuItemKind;
+    fn walk<R: tauri::Runtime>(
+        items: Vec<MenuItemKind<R>>,
+        accels: &std::collections::BTreeMap<String, Option<String>>,
+        errors: &mut Vec<String>,
+    ) {
+        for item in items {
+            match item {
+                MenuItemKind::Submenu(s) => match s.items() {
+                    Ok(inner) => walk(inner, accels, errors),
+                    Err(e) => errors.push(format!("menu: {e}")),
+                },
+                MenuItemKind::MenuItem(m) => {
+                    let id = m.id().as_ref().to_string();
+                    let Some(accel) = accels.get(&id) else {
+                        continue;
+                    };
+                    if !command_ids().contains(id.as_str()) {
+                        continue;
+                    }
+                    if let Some(a) = accel {
+                        if is_system_accelerator(a) {
+                            errors.push(format!("{id}: {a} belongs to a system menu item"));
+                            continue;
+                        }
+                    }
+                    if let Err(e) = m.set_accelerator(accel.as_deref()) {
+                        errors.push(format!(
+                            "{id}: {} not shown in the menu ({e})",
+                            accel.as_deref().unwrap_or("none")
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut errors = Vec::new();
+    if let Some(menu) = app.menu() {
+        match menu.items() {
+            Ok(items) => walk(items, accels, &mut errors),
+            Err(e) => errors.push(format!("menu: {e}")),
+        }
+    }
+    errors
 }
 
 /// Replace the View ▸ Style Profile entries with `items` (profile id, label),
@@ -566,6 +639,27 @@ mod tests {
         assert!(!is_style_profile_choice("view.styleProfile.Paper"));
         assert!(!is_style_profile_choice("view.styleProfile.../x"));
         assert!(!is_style_profile_choice("view.selectStyleProfile"));
+    }
+
+    #[test]
+    fn update011_menu_items_and_keys() {
+        let ids = command_ids();
+        for id in ["file.print", "tab.previous", "tab.next"] {
+            assert!(ids.contains(id), "{id}");
+        }
+        let accel_of = |want: &str| {
+            all_items().into_iter().find_map(|i| match i {
+                Item::Command { id, accel, .. } if id == want => Some(accel),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            accel_of("palette.environments"),
+            Some(Some("CmdOrCtrl+Shift+E"))
+        );
+        assert_eq!(accel_of("format.emph"), Some(None));
+        assert!(is_system_accelerator("cmdorctrl+q"));
+        assert!(!is_system_accelerator("CmdOrCtrl+Shift+B"));
     }
 
     #[test]

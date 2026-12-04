@@ -38,6 +38,9 @@ const COMMANDS: &[&str] = &[
     "snippets_list",
     "snippets_seed",
     "snippets_open",
+    "set_menu_accelerators",
+    "print_page",
+    "print_pdf",
 ];
 
 fn main() {

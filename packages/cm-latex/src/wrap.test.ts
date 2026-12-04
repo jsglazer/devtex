@@ -67,8 +67,15 @@ describe('wrapping a selection by typing \\ and completing (Update010)', () => {
     v.type('textb');
     accept(v, '\\textbf');
     expect(v.state.doc.toString()).toBe('say \\textbf{hello} now');
-    expect(v.selected()).toBe('hello');
     expect(pendingWrap(v.state)).toBeNull();
+  });
+  it('leaves the cursor just after the wrapper, nothing selected (Update011)', () => {
+    const v = view('say hello now', 4, 9);
+    v.type('\\');
+    v.type('textb');
+    accept(v, '\\textbf');
+    expect(v.selected()).toBe('');
+    expect(v.state.selection.main.head).toBe('say \\textbf{hello}'.length);
   });
   it('wraps selected lines in a whole environment', () => {
     const v = view('a\nb\n', 0, 4);
@@ -76,6 +83,7 @@ describe('wrapping a selection by typing \\ and completing (Update010)', () => {
     v.type('enum');
     accept(v, '\\enumerate');
     expect(v.state.doc.toString()).toBe('\\begin{enumerate}\n  \\item a\n  b\n\\end{enumerate}\n');
+    expect(v.state.selection.main.head).toBe(v.state.doc.length - 1);
   });
 });
 

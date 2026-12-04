@@ -113,7 +113,7 @@ function toWrapCompletion(o: CompletionOption, text: string): Completion {
   return {
     ...c,
     apply: (view: EditorView, _c: Completion, from: number, to: number) =>
-      wrapInsert(view, from, to, o.apply, text),
+      wrapInsert(view, from, to, o.apply, text, '|', 'after'),
   };
 }
 

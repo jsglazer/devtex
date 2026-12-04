@@ -86,13 +86,14 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
    ```json
    [
      { "key": "Mod-Shift-m", "command": "pane.toggleLog" },
-     { "key": "Mod-Alt-b", "command": "palette.environments" },
-     { "key": "Mod-Shift-b", "command": "" }
+     { "key": "Mod-Shift-e", "command": "format.emph" },
+     { "key": "Mod-Alt-e", "command": "palette.environments" },
+     { "key": "Mod-r", "command": "" }
    ]
    ```
    Keys are modifiers `Mod` (⌘), `Ctrl`, `Alt` (⌥) and `Shift`, joined with `-` and ending in the key: `Mod-Shift-k`, `Alt-ArrowUp`, `Mod-=`. An entry replaces DevTex's default for that key, and `""` removes a default.
 4. Save the file, then run **Reload Config Files** from the Command Palette (or restart DevTex).
-- Shortcuts work while the editor has focus. Pick keys no menu item shows, because a key used in the macOS menu bar keeps its menu action. System shortcuts (⌘Q, ⌘W, ⌘C/V/X/Z, ⌘A, ⌘H, ⌘M, ⌘Space, ⌘Tab, Ctrl-Space, …) are reserved and refused. Bad entries are skipped and listed in the Log, never applied.
+- The macOS menu bar follows `keymap.json`: a remapped command shows its new key in its menu, and a key given to another command leaves its old menu item. A command can have several keys (Compile PDF has ⌘R and ⇧⌘B). Keys with ⇧ and a symbol, such as ⇧⌘[ / ⇧⌘] for the previous/next tab, work but aren't shown in the menu. System shortcuts (⌘Q, ⌘W, ⌘C/V/X/Z, ⌘A, ⌘H, ⌘M, ⌘Space, ⌘Tab, ⌘,, Ctrl-Space, …) are reserved and refused. Bad entries are skipped and listed in the Log, never applied.
 - The old command id `pane.toggleProblems` still works in `keymap.json` and `toolbars.json`; it now means `pane.toggleLog`.
 
 **iOS / iPadOS**

@@ -190,6 +190,24 @@ export class PreviewPane {
     this.requestVisibleMath();
   }
 
+  /**
+   * Typeset every block's deferred math (normally only visible blocks get it),
+   * e.g. before printing. Resolves when none is pending, or after `timeoutMs`.
+   */
+  async renderAllMath(timeoutMs = 20000): Promise<boolean> {
+    if (this.pendingMath.size === 0) return true;
+    this.post({ type: 'visible', ids: [...this.pendingMath] });
+    const end = Date.now() + timeoutMs;
+    while (this.pendingMath.size > 0 && Date.now() < end)
+      await new Promise((r) => setTimeout(r, 100));
+    return this.pendingMath.size === 0;
+  }
+
+  /** The rendered preview blocks (live nodes: clone them before moving). */
+  get content(): HTMLElement {
+    return this.opts.container;
+  }
+
   private requestVisibleMath(): void {
     const ids = [...this.visible].filter((id) => this.pendingMath.has(id));
     if (ids.length > 0) this.post({ type: 'visible', ids });

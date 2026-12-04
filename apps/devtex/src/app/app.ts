@@ -15,7 +15,9 @@ import {
   diagnose,
   dirname,
   engineOf,
+  eventKey,
   loadKeymap,
+  menuAccelerators,
   loadRecent,
   loadSettings,
   loadSyntaxFile,
@@ -161,6 +163,8 @@ export class App {
   private readonly commands = new CommandRegistry();
   private settings: Settings = loadSettings(null).value;
   private bindings: KeyBinding[] = [];
+  /** The pane the user last clicked or typed in: what File ▸ Print… prints. */
+  private lastPane: 'editor' | 'preview' | 'pdf' = 'editor';
   private toolbars: Toolbar[] = [];
   private syntax: SyntaxDefinition[] = [];
   private configErrors: string[] = [];
@@ -369,6 +373,36 @@ export class App {
       $(id).addEventListener('scroll', () => this.lock.rightScrolled(), { passive: true });
     initSplitter($('splitter'), $('editor-pane'), $('right-pane'));
     this.updateZoomLabel();
+    // keymap.json keys outside the editor (the editor's own keymap handles them
+    // there), and keys a macOS menu can't show (⇧⌘[ / ⇧⌘]); menu keys never get here
+    document.addEventListener('keydown', (ev) => {
+      if (ev.defaultPrevented || ev.isComposing) return;
+      const key = eventKey(ev);
+      if (key === null) return;
+      const command = this.bindings.find((b) => b.key === key)?.command;
+      if (command === undefined) return;
+      const modified = ev.metaKey || ev.ctrlKey || ev.altKey;
+      const t = ev.target;
+      if (
+        !modified &&
+        t instanceof HTMLElement &&
+        (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)
+      )
+        return;
+      ev.preventDefault();
+      const local = CM_COMMANDS[command];
+      if (local) local(this.editor.view);
+      else this.commands.run(command);
+    });
+    // what File ▸ Print… prints: the pane last clicked or typed in
+    for (const [id, pane] of [
+      ['editor-pane', 'editor'],
+      ['preview', 'preview'],
+      ['pdf', 'pdf'],
+    ] as const) {
+      $(id).addEventListener('pointerdown', () => (this.lastPane = pane), true);
+      $(id).addEventListener('focusin', () => (this.lastPane = pane));
+    }
     // ⌘+ (⇧⌘=) / ⌘− / ⌘0 when the macOS menu didn't take them (e.g. ⇧⌘=, iPad keyboards)
     document.addEventListener('keydown', (ev) => {
       if (ev.defaultPrevented || !(ev.metaKey || ev.ctrlKey) || ev.altKey) return;
@@ -489,6 +523,7 @@ export class App {
     const k = loadKeymap(await this.shell.readConfig('keymap.json'));
     errors.push(...k.errors);
     this.bindings = k.value.bindings;
+    errors.push(...(await this.syncMenuKeys()));
     const t = loadToolbars(await this.shell.readConfig('toolbars.json'));
     errors.push(...t.errors);
     this.toolbars = t.value;
@@ -509,12 +544,23 @@ export class App {
       notice(`Config problems: ${errors.length} (see Log). Defaults are used for invalid values.`);
   }
 
+  /** Show keymap.json's keys in the menu bar (macOS); returns problems for the Log. */
+  private async syncMenuKeys(): Promise<string[]> {
+    try {
+      const problems = await this.shell.setMenuAccelerators(menuAccelerators(this.bindings));
+      return problems.map((p) => `keymap.json: ${p}`);
+    } catch (e) {
+      return [`keymap.json: could not update the menu shortcuts (${errorText(e)})`];
+    }
+  }
+
   private async reloadConfig(): Promise<void> {
     await this.loadConfig();
     // unknown commands in keymap/toolbars can only be checked once commands exist
     const k = loadKeymap(await this.shell.readConfig('keymap.json'), this.commandIdsWithEditor());
     this.bindings = k.value.bindings;
-    this.configErrors = [...new Set([...this.configErrors, ...k.errors])];
+    const menu = await this.syncMenuKeys();
+    this.configErrors = [...new Set([...this.configErrors, ...k.errors, ...menu])];
     this.editor.reconfigure(this.settings, this.bindings, this.syntax);
     this.preview.setDebounce(this.settings.preview.debounceMs);
     await this.applyZoom(this.settings.ui.zoom, false);
@@ -752,6 +798,71 @@ export class App {
     this.renderOutline();
     this.renderProblems();
     this.updateToggles();
+  }
+
+  /** ⇧⌘] / ⇧⌘[: show the next or previous tab, wrapping around. */
+  private cycleTab(dir: 1 | -1): void {
+    const next = this.tabs.neighbour(this.editor.path, dir);
+    if (next === null || next === this.editor.path) return;
+    this.openFile(next);
+    this.editor.view.focus();
+  }
+
+  /**
+   * File ▸ Print…: the compiled PDF when the PDF pane was last used, the live
+   * preview when the preview was, otherwise the source file.
+   */
+  private async print(): Promise<void> {
+    const right = this.rightView();
+    const what =
+      this.lastPane === 'pdf' && right === 'pdf'
+        ? 'pdf'
+        : this.lastPane === 'preview' && right === 'preview'
+          ? 'preview'
+          : 'source';
+    try {
+      if (what === 'pdf') {
+        const bytes = await this.pdf.bytes();
+        if (bytes === null) {
+          notice('No PDF to print yet: compile it first.');
+          return;
+        }
+        await this.shell.printPdf(bytes, baseName(pdfPathFor(this.root)));
+        return;
+      }
+      if (this.cur === '') {
+        notice('Nothing to print: open a file first.');
+        return;
+      }
+      let out = document.getElementById('print-root');
+      if (out === null) {
+        out = document.createElement('div');
+        out.id = 'print-root';
+        document.body.append(out);
+      }
+      const title = document.createElement('div');
+      title.className = 'dt-print-title';
+      const body = document.createElement(what === 'source' ? 'pre' : 'div');
+      if (what === 'preview') {
+        this.setStatus('Preparing the preview for printing…');
+        if (!(await this.preview.renderAllMath()))
+          notice('Some math was still typesetting and may print as source.');
+        title.textContent = this.root;
+        body.className = 'dt-print-body';
+        for (const n of this.preview.content.children) body.append(n.cloneNode(true));
+      } else {
+        title.textContent = this.cur;
+        body.textContent = this.editor.view.state.doc.toString();
+      }
+      out.className = what === 'source' ? 'dt-print-source' : 'dt-print-preview';
+      out.replaceChildren(title, body);
+      // only affects print media, so it can stay on until the next print
+      document.body.classList.add('dt-printing');
+      await this.shell.printPage();
+      this.setStatus(`Printing ${what === 'source' ? this.cur : 'the preview'}…`);
+    } catch (e) {
+      notice(`Print failed: ${errorText(e)}`);
+    }
   }
 
   /** Close a tab (asks to save unsaved changes first). */
@@ -1521,6 +1632,9 @@ export class App {
     });
     c.register({ id: 'file.openFile', title: 'Open File…', run: () => this.openFilesFromDisk() });
     c.register({ id: 'file.quickOpen', title: 'Go to File…', run: () => this.quickOpen() });
+    c.register({ id: 'file.print', title: 'Print…', run: () => this.print() });
+    c.register({ id: 'tab.next', title: 'Show Next Tab', run: () => this.cycleTab(1) });
+    c.register({ id: 'tab.previous', title: 'Show Previous Tab', run: () => this.cycleTab(-1) });
     c.register({
       id: 'file.closeFile',
       title: 'Close File',
