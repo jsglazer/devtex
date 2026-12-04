@@ -55,7 +55,7 @@ describe('wrapping a selection by typing \\ and completing (Update010)', () => {
   it('keeps the selected text while a command name is typed', () => {
     const v = view('say hello now', 4, 9);
     v.type('\\');
-    expect(pendingWrap(v.state)).toEqual({ at: 4, text: 'hello' });
+    expect(pendingWrap(v.state)).toEqual({ at: 4, text: 'hello', atEnd: true });
     v.type('textb');
     expect(pendingWrap(v.state)?.text).toBe('hello');
     v.type(' ');
@@ -69,13 +69,22 @@ describe('wrapping a selection by typing \\ and completing (Update010)', () => {
     expect(v.state.doc.toString()).toBe('say \\textbf{hello} now');
     expect(pendingWrap(v.state)).toBeNull();
   });
-  it('leaves the cursor just after the wrapper, nothing selected (Update011)', () => {
+  it('puts the cursor back where it was: end of a forward selection (Update012)', () => {
     const v = view('say hello now', 4, 9);
     v.type('\\');
     v.type('textb');
     accept(v, '\\textbf');
     expect(v.selected()).toBe('');
-    expect(v.state.selection.main.head).toBe('say \\textbf{hello}'.length);
+    expect(v.state.selection.main.head).toBe('say \\textbf{hello'.length);
+  });
+  it('puts the cursor back where it was: start of a backward selection (Update012)', () => {
+    const v = view('say hello now', 9, 4);
+    v.type('\\');
+    expect(pendingWrap(v.state)?.atEnd).toBe(false);
+    v.type('textb');
+    accept(v, '\\textbf');
+    expect(v.selected()).toBe('');
+    expect(v.state.selection.main.head).toBe('say \\textbf{'.length);
   });
   it('wraps selected lines in a whole environment', () => {
     const v = view('a\nb\n', 0, 4);
@@ -83,7 +92,7 @@ describe('wrapping a selection by typing \\ and completing (Update010)', () => {
     v.type('enum');
     accept(v, '\\enumerate');
     expect(v.state.doc.toString()).toBe('\\begin{enumerate}\n  \\item a\n  b\n\\end{enumerate}\n');
-    expect(v.state.selection.main.head).toBe(v.state.doc.length - 1);
+    expect(v.state.selection.main.head).toBe('\\begin{enumerate}\n  \\item a\n  b'.length);
   });
 });
 

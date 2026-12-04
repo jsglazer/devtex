@@ -24,6 +24,8 @@ export interface PendingWrap {
   /** Offset of the typed `\` (where a completion's range starts). */
   at: number;
   text: string;
+  /** The cursor was at the end of the selection (dragged forwards), not the start. */
+  atEnd: boolean;
 }
 
 const clearWrap = StateEffect.define<null>();
@@ -39,6 +41,7 @@ const wrapField = StateField.define<PendingWrap | null>({
     // `\` typed over a single non-empty selection: remember what it replaced
     if (tr.isUserEvent('input.type') && sel.ranges.length === 1 && !sel.main.empty) {
       let typed: { from: number; text: string } | null = null;
+      const atEnd = sel.main.head === sel.main.to;
       let count = 0;
       tr.changes.iterChanges((fromA, toA, fromB, _toB, ins) => {
         count++;
@@ -47,7 +50,7 @@ const wrapField = StateField.define<PendingWrap | null>({
       });
       if (typed !== null && count === 1) {
         const t: { from: number; text: string } = typed;
-        return { at: t.from, text: t.text };
+        return { at: t.from, text: t.text, atEnd };
       }
     }
     if (value === null) return null;
@@ -55,7 +58,7 @@ const wrapField = StateField.define<PendingWrap | null>({
     const head = tr.state.selection.main.head;
     if (tr.state.selection.ranges.length !== 1 || head <= at) return null;
     if (!TYPING.test(tr.state.sliceDoc(at, head))) return null;
-    return at === value.at ? value : { at, text: value.text };
+    return at === value.at ? value : { ...value, at };
   },
 });
 
@@ -75,8 +78,10 @@ interface Target {
 /**
  * Replace [from, to) with `template` (cursor marker `marker`), putting `text`
  * at the marker. `cursor` 'select' selects the wrapped text (palettes,
- * snippets); 'after' leaves the cursor just past the whole wrapper (the `\`
- * typed over a selection). Template lines are indented like the line they
+ * snippets); 'after' leaves the cursor just past the whole wrapper; 'start' /
+ * 'end' put it back where it was in the text, at its start or end (the `\`
+ * typed over a selection, Update012: \textbf{word|} when `word` was selected
+ * forwards). Template lines are indented like the line they
  * start on; a multi-line `text` is re-indented to the marker's column.
  */
 export function wrapInsert(
@@ -86,7 +91,7 @@ export function wrapInsert(
   template: string,
   text: string,
   marker = '|',
-  cursor: 'select' | 'after' = 'select',
+  cursor: 'select' | 'after' | 'start' | 'end' = 'select',
 ): void {
   const { state } = view;
   const line = state.doc.lineAt(from);
@@ -117,7 +122,11 @@ export function wrapInsert(
     selection:
       cursor === 'after'
         ? EditorSelection.cursor(start + filled.text.length)
-        : EditorSelection.range(start + filled.from, start + filled.to),
+        : cursor === 'start'
+          ? EditorSelection.cursor(start + filled.from)
+          : cursor === 'end'
+            ? EditorSelection.cursor(start + filled.to)
+            : EditorSelection.range(start + filled.from, start + filled.to),
     effects: clearWrap.of(null),
     userEvent: 'input.complete',
     scrollIntoView: true,

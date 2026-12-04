@@ -13,10 +13,14 @@ export interface KeyBinding {
   command: string;
 }
 
-/** Always reserved (decision): Cmd+Q, W, C, V, X, Z, Shift+Z, A, H, M, Tab, Space. */
+/**
+ * Always reserved (decision): Cmd+Q, Shift+W (Close Window), C, V, X, Z,
+ * Shift+Z, A, H, M, Tab, Space. Update012: Cmd+W closes the current tab
+ * (file.closeFile), so it is an app key and Close Window moved to Shift+Cmd+W.
+ */
 export const ALWAYS_RESERVED = [
   'Cmd-q',
-  'Cmd-w',
+  'Cmd-Shift-w',
   'Cmd-c',
   'Cmd-v',
   'Cmd-x',
@@ -129,8 +133,10 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-s', command: 'file.save' },
   { key: 'Mod-o', command: 'file.openFile' },
   { key: 'Mod-Shift-o', command: 'file.openRecent' },
-  { key: 'Mod-p', command: 'file.quickOpen' },
-  { key: 'Mod-Shift-w', command: 'file.closeFile' },
+  // Update012: ⌘P prints, ⌘W closes the tab (not the window), Go to File… on ⌥⌘O
+  { key: 'Mod-Alt-o', command: 'file.quickOpen' },
+  { key: 'Mod-p', command: 'file.print' },
+  { key: 'Mod-w', command: 'file.closeFile' },
   // Update011: tab switching, as in Safari and Xcode
   { key: 'Mod-Shift-[', command: 'tab.previous' },
   { key: 'Mod-Shift-]', command: 'tab.next' },
@@ -156,7 +162,7 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-Shift-e', command: 'palette.environments' }, // Update011 (was ⇧⌘B; Emphasis lost ⇧⌘E)
   { key: 'Mod-Shift-k', command: 'palette.size' },
   { key: 'Mod-Shift-l', command: 'palette.alignment' },
-  { key: 'Mod-Shift-i', command: 'insert.snippet' },
+  { key: 'Mod-Shift-n', command: 'insert.snippet' }, // Update012 (was ⇧⌘I)
   { key: 'Mod-d', command: 'edit.selectNextOccurrence' },
   { key: 'Mod-Alt-ArrowUp', command: 'edit.addCursorAbove' },
   { key: 'Mod-Alt-ArrowDown', command: 'edit.addCursorBelow' },

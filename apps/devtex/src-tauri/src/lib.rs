@@ -61,6 +61,18 @@ pub fn run() {
         .on_menu_event(|app, event| {
             use tauri::Emitter;
             let id = event.id().0.as_str();
+            // File ▸ Close Window (⇧⌘W): ⌘W is Close File, which never closes the window
+            if id == menu::CLOSE_WINDOW_ID {
+                use tauri::Manager;
+                if let Some((_, w)) = app
+                    .webview_windows()
+                    .into_iter()
+                    .find(|(_, w)| w.is_focused().unwrap_or(false))
+                {
+                    let _ = w.close();
+                }
+                return;
+            }
             // Style Profile entries are rebuilt at run time (custom profiles),
             // so they are matched by shape rather than by the static spec
             if menu::command_ids().contains(id) || menu::is_style_profile_choice(id) {

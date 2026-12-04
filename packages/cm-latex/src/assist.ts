@@ -23,7 +23,7 @@ import {
   type MacroSet,
 } from '@devtex/core';
 import { structureField } from './structure.js';
-import { pendingWrap, selectionWrap, wrapInsert } from './wrap.js';
+import { pendingWrap, selectionWrap, wrapInsert, type PendingWrap } from './wrap.js';
 
 export interface ProjectKnowledge {
   labels(): readonly string[];
@@ -99,21 +99,22 @@ export function latexCompletionSource(knowledge: ProjectKnowledge) {
       ...(r.to !== undefined ? { to: r.to } : {}),
       options: r.options
         .slice(0, 200)
-        .map((o) =>
-          wrapping && o.reopen !== true ? toWrapCompletion(o, wrap.text) : toCompletion(o),
-        ),
+        .map((o) => (wrapping && o.reopen !== true ? toWrapCompletion(o, wrap) : toCompletion(o))),
       validFor: /^[\w:@-]*$/,
     };
   };
 }
 
-/** A completion that inserts its template around `text` (the selection the `\\` replaced). */
-function toWrapCompletion(o: CompletionOption, text: string): Completion {
+/**
+ * A completion that inserts its template around the selection the `\\`
+ * replaced, then puts the cursor back where it was in that text (Update012).
+ */
+function toWrapCompletion(o: CompletionOption, wrap: PendingWrap): Completion {
   const c = toCompletion(o);
   return {
     ...c,
     apply: (view: EditorView, _c: Completion, from: number, to: number) =>
-      wrapInsert(view, from, to, o.apply, text, '|', 'after'),
+      wrapInsert(view, from, to, o.apply, wrap.text, '|', wrap.atEnd ? 'end' : 'start'),
   };
 }
 

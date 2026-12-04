@@ -1,8 +1,9 @@
 //! Explicit macOS application menu (tauri::menu). NSMenu sees accelerators
 //! before the webview, so every editor shortcut that is also a menu item is
 //! defined here and forwarded to the frontend as a command id
-//! (`devtex://menu`); system shortcuts (Cmd+Q/W/C/V/X/Z/A/H/M) are only ever
-//! attached to the predefined system items, never to app commands.
+//! (`devtex://menu`); system shortcuts (Cmd+Q/C/V/X/Z/A/H/M, and ⇧⌘W for
+//! Close Window) are only ever attached to the system items, never to app
+//! commands. Update012: ⌘W is Close File (the current tab), not Close Window.
 //!
 //! The menu is described by a pure [`menu_spec`] so its accelerators are
 //! unit-tested for collisions and reserved keys.
@@ -10,6 +11,9 @@
 use std::collections::BTreeSet;
 
 pub const MENU_EVENT: &str = "devtex://menu";
+
+/// Menu id of File ▸ Close Window (⇧⌘W), handled in Rust rather than forwarded.
+pub const CLOSE_WINDOW_ID: &str = "window.close";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
@@ -62,7 +66,7 @@ pub struct Submenu {
 /// Accelerators owned by the system items; app commands must never use them.
 pub const SYSTEM_ACCELERATORS: [&str; 12] = [
     "CmdOrCtrl+Q",
-    "CmdOrCtrl+W",
+    "CmdOrCtrl+Shift+W",
     "CmdOrCtrl+C",
     "CmdOrCtrl+V",
     "CmdOrCtrl+X",
@@ -130,12 +134,14 @@ pub fn menu_spec() -> Vec<Submenu> {
                     "Open Recent File…",
                     Some("CmdOrCtrl+Shift+O"),
                 ),
-                cmd("file.quickOpen", "Go to File…", Some("CmdOrCtrl+P")),
+                cmd("file.quickOpen", "Go to File…", Some("CmdOrCtrl+Alt+O")),
                 cmd("file.save", "Save", Some("CmdOrCtrl+S")),
                 Item::Separator,
-                cmd("file.print", "Print…", None),
+                cmd("file.print", "Print…", Some("CmdOrCtrl+P")),
                 Item::Separator,
-                cmd("file.closeFile", "Close File", Some("CmdOrCtrl+Shift+W")),
+                // ⌘W closes the current tab; the last one leaves an empty
+                // window and the app open (Update012)
+                cmd("file.closeFile", "Close File", Some("CmdOrCtrl+W")),
                 Item::System(CloseWindow),
             ],
         },
@@ -200,7 +206,7 @@ pub fn menu_spec() -> Vec<Submenu> {
                 cmd(
                     "insert.snippet",
                     "Insert Snippet…",
-                    Some("CmdOrCtrl+Shift+I"),
+                    Some("CmdOrCtrl+Shift+N"),
                 ),
                 cmd("snippets.openFolder", "Open Snippets Folder", None),
                 cmd("snippets.reload", "Reload Snippets", None),
@@ -385,7 +391,17 @@ fn build_submenu<R: tauri::Runtime>(
                         SystemItem::HideOthers => PredefinedMenuItem::hide_others(app, None)?,
                         SystemItem::ShowAll => PredefinedMenuItem::show_all(app, None)?,
                         SystemItem::Quit => PredefinedMenuItem::quit(app, None)?,
-                        SystemItem::CloseWindow => PredefinedMenuItem::close_window(app, None)?,
+                        // the predefined item is fixed to ⌘W, which is Close File
+                        SystemItem::CloseWindow => {
+                            s.append(&MenuItem::with_id(
+                                app,
+                                CLOSE_WINDOW_ID,
+                                "Close Window",
+                                true,
+                                Some("CmdOrCtrl+Shift+W"),
+                            )?)?;
+                            continue;
+                        }
                         SystemItem::Undo => PredefinedMenuItem::undo(app, None)?,
                         SystemItem::Redo => PredefinedMenuItem::redo(app, None)?,
                         SystemItem::Cut => PredefinedMenuItem::cut(app, None)?,
@@ -660,6 +676,24 @@ mod tests {
         assert_eq!(accel_of("format.emph"), Some(None));
         assert!(is_system_accelerator("cmdorctrl+q"));
         assert!(!is_system_accelerator("CmdOrCtrl+Shift+B"));
+    }
+
+    #[test]
+    fn update012_tab_print_and_snippet_keys() {
+        let accel_of = |want: &str| {
+            all_items().into_iter().find_map(|i| match i {
+                Item::Command { id, accel, .. } if id == want => Some(accel),
+                _ => None,
+            })
+        };
+        assert_eq!(accel_of("file.closeFile"), Some(Some("CmdOrCtrl+W")));
+        assert_eq!(accel_of("file.print"), Some(Some("CmdOrCtrl+P")));
+        assert_eq!(accel_of("file.quickOpen"), Some(Some("CmdOrCtrl+Alt+O")));
+        assert_eq!(accel_of("insert.snippet"), Some(Some("CmdOrCtrl+Shift+N")));
+        // ⌘W is an app key now; Close Window owns ⇧⌘W and is not forwarded
+        assert!(!is_system_accelerator("CmdOrCtrl+W"));
+        assert!(is_system_accelerator("CmdOrCtrl+Shift+W"));
+        assert!(!command_ids().contains(CLOSE_WINDOW_ID));
     }
 
     #[test]

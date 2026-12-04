@@ -75,10 +75,10 @@ describe('keymap.json', () => {
     expect(normalizeKey('Hyper-x')).toBeNull();
     expect(toCodeMirrorKey('Shift-Cmd-b')).toBe('Shift-Mod-b');
   });
-  it('always reserves Cmd+Q, W, C, V, X, Z, Shift+Z, A, H, M, Tab, Space', () => {
+  it('always reserves Cmd+Q, Shift+W, C, V, X, Z, Shift+Z, A, H, M, Tab, Space', () => {
     for (const k of [
       'Mod-q',
-      'Mod-w',
+      'Mod-Shift-w',
       'Mod-c',
       'Mod-v',
       'Mod-x',
@@ -103,7 +103,7 @@ describe('keymap.json', () => {
     const r = loadKeymap(
       JSON.stringify([
         { key: 'Mod-e', command: 'format.emph' },
-        { key: 'Mod-w', command: 'file.save' },
+        { key: 'Mod-Shift-w', command: 'file.save' },
         { key: 'Ctrl-Cmd-f', command: 'file.save' },
         { key: 'Mod-b', command: '' },
         { key: 'Mod-k', command: 'no.such' },
@@ -115,9 +115,10 @@ describe('keymap.json', () => {
     const map = new Map(r.value.bindings.map((b) => [b.key, b.command]));
     expect(map.get('Cmd-e')).toBe('format.emph');
     expect(map.has('Cmd-b')).toBe(false);
-    expect(map.has('Cmd-w')).toBe(false);
+    expect(map.has('Shift-Cmd-w')).toBe(false);
+    expect(map.get('Cmd-w')).toBe('file.closeFile');
     expect(r.value.conflicts.map((c) => c.key)).toEqual([
-      'Mod-w',
+      'Mod-Shift-w',
       'Ctrl-Cmd-f',
       'Mod-k',
       'Bogus-x',
