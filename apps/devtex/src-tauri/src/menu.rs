@@ -137,7 +137,11 @@ pub fn menu_spec() -> Vec<Submenu> {
                 cmd("file.quickOpen", "Go to File…", Some("CmdOrCtrl+Alt+O")),
                 cmd("file.save", "Save", Some("CmdOrCtrl+S")),
                 Item::Separator,
+                // Print… prints what is showing; the others name it (Update013)
                 cmd("file.print", "Print…", Some("CmdOrCtrl+P")),
+                cmd("file.printPdf", "Print PDF…", None),
+                cmd("file.printPreview", "Print Live Preview…", None),
+                cmd("file.printSource", "Print Source…", None),
                 Item::Separator,
                 // ⌘W closes the current tab; the last one leaves an empty
                 // window and the app open (Update012)
@@ -180,6 +184,22 @@ pub fn menu_spec() -> Vec<Submenu> {
                 // keymap.json so the user can remap it
                 cmd("edit.moveLineUp", "Move Line Up", None),
                 cmd("edit.moveLineDown", "Move Line Down", None),
+                Item::Separator,
+                cmd(
+                    "bookmark.toggle",
+                    "Toggle Bookmark",
+                    Some("CmdOrCtrl+Alt+B"),
+                ),
+                cmd(
+                    "bookmark.next",
+                    "Next Bookmark",
+                    Some("CmdOrCtrl+Ctrl+Down"),
+                ),
+                cmd(
+                    "bookmark.previous",
+                    "Previous Bookmark",
+                    Some("CmdOrCtrl+Ctrl+Up"),
+                ),
             ],
         },
         Submenu {

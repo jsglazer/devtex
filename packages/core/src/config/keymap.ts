@@ -168,6 +168,10 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-Alt-ArrowDown', command: 'edit.addCursorBelow' },
   { key: 'Ctrl-Alt-ArrowUp', command: 'edit.moveLineUp' },
   { key: 'Ctrl-Alt-ArrowDown', command: 'edit.moveLineDown' },
+  // Update013: bookmark flags
+  { key: 'Mod-Alt-b', command: 'bookmark.toggle' },
+  { key: 'Ctrl-Mod-ArrowDown', command: 'bookmark.next' },
+  { key: 'Ctrl-Mod-ArrowUp', command: 'bookmark.previous' },
   { key: 'Mod-Shift-u', command: 'git.pushReview' },
   { key: 'Mod-Alt-u', command: 'git.submit' },
   { key: 'Mod-Alt-t', command: 'view.toggleToolbars' },

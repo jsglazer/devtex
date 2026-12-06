@@ -56,7 +56,19 @@ import {
   type SyntaxDefinition,
 } from '@devtex/core';
 
+import {
+  bookmarks,
+  flagLines,
+  gutterRightClick,
+  minimalChange,
+  setFlags,
+  toggleFlag,
+  type BookmarkStore,
+} from './bookmarks.js';
+
 export interface EditorHost {
+  /** Remembered bookmark lines of every file. */
+  bookmarks: BookmarkStore;
   knowledge: ProjectKnowledge;
   onChange(path: string, text: string): void;
   onCursor(path: string, line: number): void;
@@ -156,6 +168,7 @@ export class SourceEditor {
       parent,
       state: EditorState.create({ doc: '', extensions: this.extensions() }),
     });
+    gutterRightClick(this.view);
   }
 
   private userKeymap(): CmKeyBinding[] {
@@ -172,6 +185,7 @@ export class SourceEditor {
 
   private extensions(): Extension[] {
     return [
+      bookmarks(),
       lineNumbers(),
       highlightActiveLineGutter(),
       foldGutter(),
@@ -201,11 +215,22 @@ export class SourceEditor {
       this.wrap.of(this.wrapExtension()),
       EditorView.updateListener.of((u) => {
         if (this.suppress || this.current === '') return;
+        this.rememberFlags();
         if (u.docChanged) this.host.onChange(this.current, u.state.doc.toString());
         if (u.selectionSet || u.docChanged)
           this.host.onCursor(this.current, u.state.doc.lineAt(u.state.selection.main.head).number);
       }),
     ];
+  }
+
+  private rememberFlags(): void {
+    this.host.bookmarks.set(this.current, flagLines(this.view.state));
+  }
+
+  /** Add or remove a bookmark flag on the cursor's line. */
+  toggleBookmark(): void {
+    if (this.current === '') return;
+    this.view.dispatch({ effects: toggleFlag.of(this.cursorLine()) });
   }
 
   private wrapExtension(): Extension {
@@ -233,6 +258,7 @@ export class SourceEditor {
     if (st !== undefined) this.view.setState(st);
     // a cached state may predate a word-wrap toggle
     this.view.dispatch({ effects: this.wrap.reconfigure(this.wrapExtension()) });
+    if (fresh) this.view.dispatch({ effects: setFlags.of(this.host.bookmarks.get(path)) });
     // hide the preamble by default (editor.hidePreamble) the first time a file is shown
     if (fresh && this.settings.editor.hidePreamble && !this.preambleHidden()) this.togglePreamble();
     this.suppress = false;
@@ -282,9 +308,10 @@ export class SourceEditor {
     const head = Math.min(this.view.state.selection.main.head, text.length);
     this.suppress = true;
     this.view.dispatch({
-      changes: { from: 0, to: this.view.state.doc.length, insert: text },
+      changes: minimalChange(this.view.state.doc.toString(), text),
       selection: { anchor: head },
     });
+    this.rememberFlags();
     this.suppress = false;
   }
 

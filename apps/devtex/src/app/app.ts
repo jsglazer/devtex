@@ -75,7 +75,9 @@ import {
   updatePressed,
   type Problem,
 } from './panels.js';
+import { BookmarkStore, neighbourFlag } from './bookmarks.js';
 import { PdfPane } from './pdf.js';
+import { printTarget, type PrintTarget } from './print-target.js';
 import { PreviewPane } from './preview.js';
 import { pushReview, submitVersion, type PushDeps } from './push-flow.js';
 import { ProjectSession } from './session.js';
@@ -105,6 +107,9 @@ export const IOS_POLL_MS = 5000;
 
 /** While DevTex forces the window appearance, how often to re-read the system setting. */
 const APPEARANCE_POLL_MS = 5000;
+
+/** The Preview and PDF tabs only: Scroll Lock and zoom share their bar but must not switch view. */
+const RIGHT_TABS = '#right-tabs button[data-right]';
 
 /** After one side of a Scroll Lock pair scrolls the other, ignore the echo for this long. */
 const SCROLL_ECHO_MS = 150;
@@ -163,8 +168,11 @@ export class App {
   private readonly commands = new CommandRegistry();
   private settings: Settings = loadSettings(null).value;
   private bindings: KeyBinding[] = [];
-  /** The pane the user last clicked or typed in: what File ▸ Print… prints. */
-  private lastPane: 'editor' | 'preview' | 'pdf' = 'editor';
+  /** Editor or preview, whichever was last clicked, typed in or switched to (File ▸ Print…). */
+  private lastPane: 'editor' | 'preview' = 'editor';
+  private readonly bookmarks = new BookmarkStore(localStorage.getItem('devtex.bookmarks'), (json) =>
+    localStorage.setItem('devtex.bookmarks', json),
+  );
   private toolbars: Toolbar[] = [];
   private syntax: SyntaxDefinition[] = [];
   private configErrors: string[] = [];
@@ -325,6 +333,7 @@ export class App {
       $('editor'),
       {
         knowledge: this.knowledge,
+        bookmarks: this.bookmarks,
         onChange: (path, text) => this.onEdit(path, text),
         onCursor: (path, line) => this.onCursor(path, line),
         runCommand: (id) => this.commands.run(id),
@@ -394,15 +403,11 @@ export class App {
       if (local) local(this.editor.view);
       else this.commands.run(command);
     });
-    // what File ▸ Print… prints: the pane last clicked or typed in
-    for (const [id, pane] of [
-      ['editor-pane', 'editor'],
-      ['preview', 'preview'],
-      ['pdf', 'pdf'],
-    ] as const) {
-      $(id).addEventListener('pointerdown', () => (this.lastPane = pane), true);
-      $(id).addEventListener('focusin', () => (this.lastPane = pane));
-    }
+    // for File ▸ Print…. Not focus: clicking the preview or PDF jumps to the
+    // source and focuses the editor, which would always print the source
+    $('preview').addEventListener('pointerdown', () => (this.lastPane = 'preview'), true);
+    for (const type of ['pointerdown', 'input'])
+      $('editor-pane').addEventListener(type, () => (this.lastPane = 'editor'), true);
     // ⌘+ (⇧⌘=) / ⌘− / ⌘0 when the macOS menu didn't take them (e.g. ⇧⌘=, iPad keyboards)
     document.addEventListener('keydown', (ev) => {
       if (ev.defaultPrevented || !(ev.metaKey || ev.ctrlKey) || ev.altKey) return;
@@ -808,23 +813,32 @@ export class App {
     this.editor.view.focus();
   }
 
-  /**
-   * File ▸ Print…: the compiled PDF when the PDF pane was last used, the live
-   * preview when the preview was, otherwise the source file.
-   */
-  private async print(): Promise<void> {
-    const right = this.rightView();
-    const what =
-      this.lastPane === 'pdf' && right === 'pdf'
-        ? 'pdf'
-        : this.lastPane === 'preview' && right === 'preview'
-          ? 'preview'
-          : 'source';
+  /** ⌃⌘↓ / ⌃⌘↑: the next or previous bookmark flag, through all open tabs. */
+  private jumpToFlag(dir: 1 | -1): void {
+    const flag = neighbourFlag(
+      this.tabs.list,
+      (p) => this.bookmarks.get(p),
+      this.editor.path,
+      this.editor.cursorLine(),
+      dir,
+    );
+    if (flag === null) {
+      this.setStatus('No bookmarks: right-click in the left gutter to place one.');
+      return;
+    }
+    if (flag.path !== this.editor.path) this.openFile(flag.path);
+    this.editor.goTo(flag.line);
+  }
+
+  /** File ▸ Print… (what `printTarget` picks), or Print PDF… / Live Preview… / Source…. */
+  private async print(
+    what: PrintTarget = printTarget(this.rightView(), this.lastPane),
+  ): Promise<void> {
     try {
       if (what === 'pdf') {
         const bytes = await this.pdf.bytes();
         if (bytes === null) {
-          notice('No PDF to print yet: compile it first.');
+          notice('No PDF to print yet: compile it first, or use File ▸ Print Source….');
           return;
         }
         await this.shell.printPdf(bytes, baseName(pdfPathFor(this.root)));
@@ -1505,9 +1519,10 @@ export class App {
   private selectRight(which: 'preview' | 'pdf'): void {
     $('preview').hidden = which !== 'preview';
     $('pdf').hidden = which !== 'pdf';
-    for (const b of document.querySelectorAll<HTMLElement>('#right-tabs button'))
+    for (const b of document.querySelectorAll<HTMLElement>(RIGHT_TABS))
       b.classList.toggle('active', b.dataset['right'] === which);
     $('right-pane').hidden = false;
+    if (which === 'preview') this.lastPane = 'preview';
     $('pdf-fit').hidden = which !== 'pdf';
     this.updateZoomLabel();
     this.lock.rightChanged();
@@ -1548,7 +1563,7 @@ export class App {
   }
 
   private wireRightTabs(): void {
-    for (const b of document.querySelectorAll<HTMLElement>('#right-tabs button')) {
+    for (const b of document.querySelectorAll<HTMLElement>(RIGHT_TABS)) {
       b.addEventListener('click', () =>
         this.selectRight(b.dataset['right'] === 'pdf' ? 'pdf' : 'preview'),
       );
@@ -1633,6 +1648,24 @@ export class App {
     c.register({ id: 'file.openFile', title: 'Open File…', run: () => this.openFilesFromDisk() });
     c.register({ id: 'file.quickOpen', title: 'Go to File…', run: () => this.quickOpen() });
     c.register({ id: 'file.print', title: 'Print…', run: () => this.print() });
+    c.register({ id: 'file.printPdf', title: 'Print PDF…', run: () => this.print('pdf') });
+    c.register({
+      id: 'file.printPreview',
+      title: 'Print Live Preview…',
+      run: () => this.print('preview'),
+    });
+    c.register({ id: 'file.printSource', title: 'Print Source…', run: () => this.print('source') });
+    c.register({
+      id: 'bookmark.toggle',
+      title: 'Toggle Bookmark',
+      run: () => ed().toggleBookmark(),
+    });
+    c.register({ id: 'bookmark.next', title: 'Next Bookmark', run: () => this.jumpToFlag(1) });
+    c.register({
+      id: 'bookmark.previous',
+      title: 'Previous Bookmark',
+      run: () => this.jumpToFlag(-1),
+    });
     c.register({ id: 'tab.next', title: 'Show Next Tab', run: () => this.cycleTab(1) });
     c.register({ id: 'tab.previous', title: 'Show Previous Tab', run: () => this.cycleTab(-1) });
     c.register({
