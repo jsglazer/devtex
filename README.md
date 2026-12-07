@@ -24,7 +24,8 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - Show/Hide Preamble (toolbar **Preamble**, View ▸ Show/Hide Preamble, ⌥⌘P) folds everything before `\begin{document}` into one line. The preamble is hidden by default when a file opens (`editor.hidePreamble`). The **Preamble** button is a plain button and does not stay highlighted.
 - Tabs show only the files you opened, each with a close button (×, File ▸ Close File, ⌘W). ⌘W closes only the current tab: closing the last one leaves an empty window and DevTex stays open. File ▸ Close Window is ⇧⌘W. ⇧⌘[ and ⇧⌘] (Window ▸ Show Previous/Next Tab) move through the tabs and wrap around at the ends. File ▸ Open File… (⌘O and the Open toolbar button, macOS) is one panel that takes files and folders, several at once, and starts in the current file's folder; a folder shows its main document. File ▸ Go to File… (⌥⌘O) opens any other `.tex`/`.bib` file of the open folders. Every project file is still loaded, so the preview, labels and citations see the whole project.
 - Files from several folders can be open at once. Their tabs share one tab bar (labelled `file · folder` when more than one folder is open), and the preview, outline, Log, PDF, Compile and Push follow the active tab's folder. A folder is closed when its last tab closes, unless it is the only one open.
-- **Printing (macOS and iOS):** File ▸ Print… (⌘P) prints the pane you last clicked or typed in. The compiled PDF prints as a PDF, keeping its vector quality. The Live preview prints in black on white, after all of its math has been typeset. The source file prints in a monospace layout headed by its path. Each opens the system print panel.
+- **Bookmarks:** right-click in the left gutter to place or remove a red flag, or press ⌥⌘B for the cursor's line. ⌃⌘↓ and ⌃⌘↑ (Edit ▸ Next/Previous Bookmark) jump between flags through all open tabs, wrapping around. Flags follow their line as you edit and are remembered per file on that device; nothing is written into the `.tex` file.
+- **Printing (macOS and iOS):** File ▸ Print… (⌘P) prints the PDF whenever the PDF is showing. With the Live preview showing, it prints the preview if you used that last, otherwise the source file. File ▸ Print PDF…, Print Live Preview… and Print Source… print exactly that (Command Palette on iOS). The compiled PDF prints as a PDF, keeping its vector quality. The Live preview prints in black on white, after all of its math has been typeset. The source file prints in a monospace layout headed by its path. Each opens the system print panel.
 - The version (e.g. `v1.0.11`) shows at the right end of the status bar. The "Saved …" message on the left clears as soon as you edit again.
 
 **Instant HTML preview (Live)**
@@ -34,7 +35,7 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - TikZ, unknown macros and unsupported environments show a labelled placeholder with the source line; they never break the preview.
 - Incremental rendering in a Web Worker: only edited blocks are re-parsed and re-typeset. On a 2,725-line, 9-file test project a single-block edit renders well under the 250 ms target (enforced by a test).
 - Two-way sync: moving the cursor highlights the matching element in whichever view is showing (Live or PDF), and clicking either view jumps to the source line.
-- **Scroll Lock** (button on the Preview/PDF bar, or View ▸ Toggle Scroll Lock): the Live preview or PDF scrolls along with the editor, and scrolling the Live preview or PDF scrolls the editor. The centres of the two panes stay aligned line by line, including inside long blocks such as Beamer slides and lists. The panes also line up as soon as the preview first renders, after switching project and after a PDF loads.
+- **Scroll Lock** (button on the Preview/PDF bar, or View ▸ Toggle Scroll Lock): the Live preview or PDF scrolls along with the editor, and scrolling the Live preview or PDF scrolls the editor. The centres of the two panes stay aligned line by line, including inside long blocks such as Beamer slides and lists. The panes also line up as soon as the preview first renders, after switching project and after a PDF loads. Turning it on or off keeps the view (Live or PDF) you are in.
 - **− / % / +** on the right of the Preview/PDF bar zoom whichever view is showing (Live text size or PDF; **Fit** fits the PDF to the pane width).
 - Drag the divider between the editor and the preview to resize the panes; double-click it to reset to 50/50. The split is remembered.
 
@@ -68,7 +69,7 @@ Built with Tauri 2 (Rust + TypeScript), CodeMirror 6, unified-latex, MathJax 3 a
 - The token is a fine-grained PAT stored in the Keychain as `github-papers-token`.
 
 **Shortcuts and configuration**
-- The macOS menu is defined explicitly in Rust, so system shortcuts (⌘Q/W/C/V/X/Z/⇧Z/A/H/M, ⌘Tab, ⌘Space, …) are never taken by app commands.
+- The macOS menu is defined explicitly in Rust, so system shortcuts (⌘Q/⇧W/C/V/X/Z/⇧Z/A/H/M, ⌘Tab, ⌘Space, …) are never taken by app commands.
 - Config files (JSONC) live in `~/Library/Application Support/DevTex/` on macOS and in the app container on iOS:
   - `settings.jsonc`: word wrap, hidden preamble, preview debounce, timing HUD, latexmk path, bad-box reporting, snippets folder (`snippets.folder`), interface zoom and the style choice (`ui.followSharedStyle`, `ui.theme`, `ui.themeDark`).
   - `keymap.json`: your own keyboard shortcuts (see **Changing keyboard shortcuts** below).
