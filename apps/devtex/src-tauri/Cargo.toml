@@ -30,12 +30,13 @@ notify = "9"
 notify-debouncer-mini = "0.8"
 # File ▸ Open File…: one NSOpenPanel that accepts files and folders (already in the tree via rfd)
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "NSPrintInfo", "NSPrintOperation", "NSView"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "NSPrintInfo", "NSPrintOperation", "NSPrintPanel", "NSView", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
 # NSFileManager: containerURLForSecurityApplicationGroupIdentifier (DevStyle's App Group container)
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL", "NSFileManager", "NSData", "NSGeometry"] }
-# Printing (Update011): the webview's own print operation, and PDFKit for compiled PDFs
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL", "NSFileManager", "NSData", "NSGeometry", "NSRange", "NSObject", "NSEnumerator"] }
+# Printing (Update011): the webview's own print operation, and PDFKit pages for compiled PDFs (placed with Core Graphics, Update014)
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "objc2-app-kit"] }
-objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument", "objc2-app-kit"] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument", "PDFPage", "PDFAnnotation", "objc2-app-kit", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGContext", "objc2"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = "3.7"

@@ -17,6 +17,7 @@
     "allow-open-project",
     "allow-close-project",
     "allow-pick-open-paths",
+    "allow-new-file",
     "allow-list-files",
     "allow-read-file",
     "allow-read-bytes",

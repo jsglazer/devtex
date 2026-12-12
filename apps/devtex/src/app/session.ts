@@ -246,8 +246,9 @@ export class ProjectSession {
     for (const p of targets) {
       const b = this.buffers.get(p);
       if (b === undefined) {
-        if (/\.(tex|bib)$/.test(p) && (await this.fs.stat(p)) !== null) {
+        if (/\.(tex|bib|sty|cls)$/.test(p) && (await this.fs.stat(p)) !== null) {
           const r = await this.fs.read(p);
+          if (this.buffers.has(p)) continue; // an overlapping check loaded it first
           this.buffers.set(p, { path: p, diskText: r.text, text: r.text, stamp: r.stamp });
           changed.push(p);
         }

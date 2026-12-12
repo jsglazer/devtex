@@ -53,7 +53,7 @@ import type {
   ProjectInfo,
   Shell,
 } from '../shell/types.js';
-import { planOpen } from './finder-open.js';
+import { newFilePath, planOpen } from './finder-open.js';
 import { ProjectRegistry } from './registry.js';
 import { errorText } from '../shell/types.js';
 import { CommandRegistry } from './commands.js';
@@ -728,6 +728,8 @@ export class App {
       return null;
     }
     const s = p.session;
+    // a file made since the folder was loaded (New File…), before the watcher reports it
+    if (file !== undefined && !s.buffers.has(file)) await s.checkExternal([file]);
     const tex = s.texPaths();
     const main = tex.find((f) => s.rootFor(f).source === 'self') ?? tex[0];
     const first = file !== undefined && s.buffers.has(file) ? file : main;
@@ -938,17 +940,57 @@ export class App {
     if (pick !== null) this.openFile(pick);
   }
 
+  /** The current file's folder, where the open and new-file panels start. */
+  private currentFolder(): string | undefined {
+    const loc = this.editor.path === '' ? null : this.locate(this.editor.path);
+    if (loc === null) return undefined;
+    const root = loc.project.info.root;
+    return dirname(loc.rel) === '.' ? root : `${root}/${dirname(loc.rel)}`;
+  }
+
+  /** File ▸ New File…: create an empty file and open it. Never replaces a file. */
+  private async newFile(): Promise<void> {
+    try {
+      if (this.platform.os === 'ios') {
+        await this.newFileInProject();
+        return;
+      }
+      const made = await this.shell.newFile(this.currentFolder());
+      if (made === null) return;
+      if (!made.created) notice(`${baseName(made.path)} already exists: opened it unchanged.`);
+      await this.enqueueOpens(await this.shell.resolveOpenPaths([made.path]));
+      this.editor.view.focus();
+    } catch (e) {
+      notice(`Could not create the file: ${errorText(e)}`);
+    }
+  }
+
+  /** New File… on iOS, which has no save panel: a name inside the open folder. */
+  private async newFileInProject(): Promise<void> {
+    const p = this.active ?? (await this.openProject());
+    if (p === null) return;
+    const dir = this.cur === '' ? '.' : dirname(this.cur);
+    const typed = await promptDialog(
+      'New File',
+      `Name, in ${p.info.name}`,
+      dir === '.' ? 'Untitled.tex' : `${dir}/Untitled.tex`,
+      { okLabel: 'Create' },
+    );
+    if (typed === null) return;
+    const rel = newFilePath(typed);
+    if (rel === null) {
+      notice('That is not a file name inside this folder.');
+      return;
+    }
+    const r = await p.fs.saveGuarded(rel, '', null);
+    if (!r.ok) notice(`${rel} already exists: opened it unchanged.`);
+    await this.openProject(p.info.root, rel);
+    this.editor.view.focus();
+  }
+
   /** File ▸ Open File…: files and/or folders from disk (macOS), each in its project. */
   private async openFilesFromDisk(): Promise<void> {
-    // start the panel in the current file's folder
-    const loc = this.editor.path === '' ? null : this.locate(this.editor.path);
-    const dir =
-      loc === null
-        ? undefined
-        : dirname(loc.rel) === '.'
-          ? loc.project.info.root
-          : `${loc.project.info.root}/${dirname(loc.rel)}`;
-    const picked = await this.shell.pickFiles(dir);
+    const picked = await this.shell.pickFiles(this.currentFolder());
     if (picked === null) {
       // iOS: files come from the open vault folder, so pick that first
       await (this.active === null ? this.openProject() : this.quickOpen());
@@ -1645,6 +1687,7 @@ export class App {
           notice('This file has no preamble (no \\begin{document} after line 2).');
       },
     });
+    c.register({ id: 'file.new', title: 'New File…', run: () => this.newFile() });
     c.register({ id: 'file.openFile', title: 'Open File…', run: () => this.openFilesFromDisk() });
     c.register({ id: 'file.quickOpen', title: 'Go to File…', run: () => this.quickOpen() });
     c.register({ id: 'file.print', title: 'Print…', run: () => this.print() });

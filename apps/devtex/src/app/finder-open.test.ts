@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { planOpen } from './finder-open.js';
+import { newFilePath, planOpen } from './finder-open.js';
+
+describe('newFilePath', () => {
+  it('adds .tex unless the name has an extension DevTex edits', () => {
+    expect(newFilePath(' ch/two ')).toBe('ch/two.tex');
+    expect(newFilePath('notes.v2')).toBe('notes.v2.tex');
+    expect(newFilePath('refs.bib')).toBe('refs.bib');
+  });
+  it('refuses empty, hidden and outside names', () => {
+    for (const t of ['', '  ', 'ch/', '../x', '.hidden']) expect(newFilePath(t)).toBeNull();
+  });
+});
 
 describe('planOpen', () => {
   it('opens a folder as the project', () => {

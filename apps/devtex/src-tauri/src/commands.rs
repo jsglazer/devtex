@@ -648,12 +648,11 @@ pub async fn print_pdf(webview: tauri::Webview, data: String, name: String) -> A
         .map_err(print_error)?;
     #[cfg(target_os = "macos")]
     {
-        let _ = name;
         let (tx, rx) = tokio::sync::oneshot::channel();
         webview
             .with_webview(move |pv| {
                 // SAFETY: Tauri runs this on the main thread with its live WKWebView.
-                let r = unsafe { crate::print::print_pdf(pv.inner(), &bytes) };
+                let r = unsafe { crate::print::print_pdf(pv.inner(), &bytes, &name) };
                 let _ = tx.send(r);
             })
             .map_err(print_error)?;
@@ -742,11 +741,12 @@ pub fn platform() -> PlatformInfo {
 }
 
 /// Commands registered with the app (also the ACL list in build.rs).
-pub const COMMANDS: [&str; 40] = [
+pub const COMMANDS: [&str; 41] = [
     "platform",
     "open_project",
     "close_project",
     "pick_open_paths",
+    "new_file",
     "list_files",
     "read_file",
     "read_bytes",
@@ -988,6 +988,96 @@ fn run_open_panel(dir: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+pub struct NewFile {
+    pub path: String,
+    /// False when a file was already there; it is left as it was.
+    pub created: bool,
+}
+
+/// Create an empty file at `path`, adding `.tex` unless it already has an
+/// extension DevTex edits. An existing file is never replaced.
+pub fn create_new_file(path: &std::path::Path) -> AppResult<NewFile> {
+    let path = if fsguard::is_project_file(path) {
+        path.to_path_buf()
+    } else {
+        let mut s = path.as_os_str().to_os_string();
+        s.push(".tex");
+        PathBuf::from(s)
+    };
+    let created = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+        Err(e) => return Err(e.into()),
+    };
+    Ok(NewFile {
+        path: path.display().to_string(),
+        created,
+    })
+}
+
+/// File ▸ New File… (macOS): a save panel for the name and folder, then an
+/// empty file there. Null when cancelled.
+#[tauri::command]
+pub async fn new_file(app: AppHandle, dir: Option<String>) -> AppResult<Option<NewFile>> {
+    #[cfg(target_os = "macos")]
+    {
+        let dir = dir.filter(|d| std::path::Path::new(d).is_dir());
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(run_new_file_panel(dir.as_deref()));
+        })
+        .map_err(|e| AppError::Io {
+            message: e.to_string(),
+        })?;
+        let picked = rx.await.map_err(|e| AppError::Io {
+            message: e.to_string(),
+        })?;
+        picked
+            .map(|p| create_new_file(std::path::Path::new(&p)))
+            .transpose()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, dir);
+        Err(AppError::NotSupported {
+            message: "the new-file panel is macOS-only".into(),
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_new_file_panel(dir: Option<&str>) -> Option<String> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    let mtm = MainThreadMarker::new()?;
+    let panel = NSSavePanel::savePanel(mtm);
+    panel.setCanCreateDirectories(true);
+    panel.setNameFieldStringValue(&NSString::from_str("Untitled.tex"));
+    // the replacement (allowedContentTypes) needs a UTType, which .sty/.cls/.bib may lack
+    #[allow(deprecated)]
+    panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(
+        &["tex", "bib", "sty", "cls"].map(NSString::from_str),
+    )));
+    if let Some(d) = dir {
+        let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(d), true);
+        panel.setDirectoryURL(Some(&url));
+    }
+    panel.setMessage(Some(&NSString::from_str(
+        "Create a new .tex file (or .bib, .sty, .cls)",
+    )));
+    panel.setPrompt(Some(&NSString::from_str("Create")));
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    panel.URL()?.path().map(|p| p.to_string())
+}
+
 #[tauri::command]
 pub fn take_opened_paths(state: State<'_, AppState>) -> Vec<OpenRequest> {
     match state.opened.lock() {
@@ -1050,6 +1140,24 @@ mod open_tests {
         );
         assert_eq!(open_request(&dir.join("paper.pdf")), None);
         assert_eq!(open_request(&dir.join("missing.tex")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn new_file_is_empty_gets_tex_and_never_replaces() {
+        let dir = tmp("new");
+        let made = create_new_file(&dir.join("ch.one")).unwrap();
+        assert_eq!(made.path, dir.join("ch.one.tex").display().to_string());
+        assert!(made.created);
+        assert_eq!(std::fs::read(&made.path).unwrap(), b"");
+        assert!(create_new_file(&dir.join("refs.bib")).unwrap().created);
+        write(&dir.join("paper.tex"), MAIN);
+        assert!(!create_new_file(&dir.join("paper.tex")).unwrap().created);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("paper.tex")).unwrap(),
+            MAIN
+        );
+        assert!(create_new_file(&dir.join("missing/x.tex")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

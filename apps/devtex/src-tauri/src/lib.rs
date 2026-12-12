@@ -118,6 +118,7 @@ pub fn run() {
             commands::open_project,
             commands::close_project,
             commands::pick_open_paths,
+            commands::new_file,
             commands::list_files,
             commands::read_file,
             commands::read_bytes,

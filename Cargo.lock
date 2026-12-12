@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "devtex"
-version = "1.0.21"
+version = "1.0.22"
 dependencies = [
  "base64 0.23.1",
  "mockito",
@@ -622,6 +622,7 @@ dependencies = [
  "notify-debouncer-mini",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-graphics",
  "objc2-foundation",
  "objc2-pdf-kit",
  "objc2-web-kit",
@@ -2286,6 +2287,7 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
 ]
@@ -2422,8 +2424,10 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c14ed801ae810c6ba487cedd7616bb48f9a8e37940042f57e862538e2c7db117"
 dependencies = [
+ "bitflags 2.13.2",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-graphics",
  "objc2-foundation",
 ]
 

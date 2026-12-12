@@ -184,6 +184,11 @@ export interface Shell {
   printPage(): Promise<void>;
   /** System print panel for a PDF. */
   printPdf(bytes: Uint8Array, name: string): Promise<void>;
+  /**
+   * File ▸ New File… (macOS): save panel starting in `dir`, then an empty file
+   * there (`created` false: one was already there, left as it was). Null when cancelled.
+   */
+  newFile(dir?: string): Promise<{ path: string; created: boolean } | null>;
   /** File ▸ Open File…: native picker for files and folders, several at once (macOS); null when unsupported. */
   /** `dir`: folder the panel starts in (the current file's folder). */
   pickFiles(dir?: string): Promise<string[] | null>;

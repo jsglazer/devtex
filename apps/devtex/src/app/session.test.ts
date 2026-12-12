@@ -189,4 +189,20 @@ describe('ProjectSession', () => {
     expect(notices[0]).toContain('old.tex was deleted');
     expect(session.buffers.get('new.tex')?.text).toBe('n');
   });
+
+  it('loads a file made after the folder was loaded, once, whatever its type (New File…)', async () => {
+    const { session, fs } = setup({ 'main.tex': ROOT });
+    await session.load();
+    fs.put('ch/new.tex', '');
+    fs.put('my.sty', '');
+    // New File… and the folder watcher can both report it
+    await Promise.all([
+      session.checkExternal(['ch/new.tex', 'my.sty']),
+      session.checkExternal(['ch/new.tex', 'my.sty']),
+    ]);
+    expect(session.paths()).toEqual(['ch/new.tex', 'main.tex', 'my.sty']);
+    session.setText('ch/new.tex', 'typed');
+    expect(await session.save('ch/new.tex')).toBe('saved');
+    expect(fs.files.get('ch/new.tex')).toBe('typed');
+  });
 });
