@@ -37,6 +37,8 @@ export interface Buffer {
   /** Current editor text. */
   text: string;
   stamp: FileStamp | null;
+  /** The text a clean buffer had when its file vanished; unchanged since = nothing of the user's to lose. */
+  textWhenGone?: string;
 }
 
 export interface Prompter {
@@ -62,6 +64,8 @@ export class ProjectSession {
   private readonly saving = new Set<string>();
   /** One open conflict prompt per path; overlapping checks (watcher, foreground, poll) join it. */
   private readonly prompting = new Map<string, Promise<SaveOutcome>>();
+  /** Paths whose last external check failed, so a lasting error is reported once, not on every check. */
+  private readonly failing = new Set<string>();
 
   constructor(
     private readonly fs: ProjectFileSystem,
@@ -174,9 +178,19 @@ export class ProjectSession {
     }
   }
 
+  /** True when the file vanished while its buffer was clean and the text has not been edited since. */
+  private goneUnedited(b: Buffer): boolean {
+    return b.stamp === null && b.textWhenGone === b.text;
+  }
+
   async saveAll(): Promise<Map<string, SaveOutcome>> {
     const out = new Map<string, SaveOutcome>();
-    for (const p of this.dirtyPaths()) out.set(p, await this.save(p));
+    for (const p of this.dirtyPaths()) {
+      const b = this.buffers.get(p);
+      // deleted or moved by another app and never edited here: do not bring it back
+      if (b === undefined || this.goneUnedited(b)) continue;
+      out.set(p, await this.save(p));
+    }
     return out;
   }
 
@@ -238,59 +252,90 @@ export class ProjectSession {
   /**
    * Re-stamp files after a watcher event, on app foreground, or on the iOS
    * 5 s poll. Clean buffers reload silently; dirty ones prompt. `paths`
-   * containing "*" (watcher rescan) or omitted means all buffers.
+   * containing "*" (watcher rescan) or omitted means all buffers; one ending
+   * in "/" is a folder that went away and means every buffer in it.
    */
   async checkExternal(paths?: readonly string[]): Promise<void> {
-    const targets = paths === undefined || paths.includes('*') ? this.paths() : paths;
     const changed: string[] = [];
-    for (const p of targets) {
-      const b = this.buffers.get(p);
-      if (b === undefined) {
-        if (/\.(tex|bib|sty|cls)$/.test(p) && (await this.fs.stat(p)) !== null) {
-          const r = await this.fs.read(p);
-          if (this.buffers.has(p)) continue; // an overlapping check loaded it first
-          this.buffers.set(p, { path: p, diskText: r.text, text: r.text, stamp: r.stamp });
-          changed.push(p);
-        }
-        continue;
-      }
-      // our own save is writing this file; its result sets the new stamp
-      if (this.saving.has(p)) continue;
-      const disk = await this.fs.stat(p);
-      const known = b.stamp ?? { mtimeMs: 0, hash: '' };
-      const action = decideExternalChange(known, disk, this.isDirty(p));
-      if (action.kind === 'none') continue;
-      if (action.kind === 'reload') {
-        const r = await this.fs.read(p);
-        b.text = r.text;
-        b.diskText = r.text;
-        b.stamp = r.stamp;
-        this.events.reloaded(p, r.text);
-        changed.push(p);
-      } else if (action.kind === 'conflict') {
-        const open = this.prompting.get(p);
-        if (open !== undefined) {
-          await open; // a prompt for this file is already up; its answer covers this check too
-          continue;
-        }
-        const prompt = this.resolveConflict(b, false);
-        this.prompting.set(p, prompt);
-        let outcome: SaveOutcome;
-        try {
-          outcome = await prompt;
-        } finally {
-          this.prompting.delete(p);
-        }
-        if (outcome === 'loaded-disk') changed.push(p);
-      } else {
+    for (const p of this.checkTargets(paths)) {
+      try {
+        if (await this.checkFile(p)) changed.push(p);
+        this.failing.delete(p);
+      } catch (e) {
+        // one unreadable file must not stop the others from reloading
+        if (this.failing.has(p)) continue;
+        this.failing.add(p);
         this.prompter.notice(
-          `${p} was deleted or moved on disk.${action.dirty ? ' Your unsaved text is kept.' : ''}`,
+          `Could not check ${p} for changes: ${e instanceof Error ? e.message : String(e)}`,
         );
-        b.stamp = null;
-        b.diskText = '';
       }
     }
     if (changed.some((p) => p.endsWith('.bib'))) this.reparseBib();
     if (changed.length > 0) this.events.changed(changed);
+  }
+
+  private checkTargets(paths?: readonly string[]): string[] {
+    if (paths === undefined || paths.includes('*')) return this.paths();
+    const out = new Set<string>();
+    for (const p of paths) {
+      if (!p.endsWith('/')) out.add(p);
+      else for (const b of this.paths()) if (b.startsWith(p)) out.add(b);
+    }
+    return [...out];
+  }
+
+  /** Check one file; true when its buffer was loaded or replaced from disk. */
+  private async checkFile(p: string): Promise<boolean> {
+    const b = this.buffers.get(p);
+    if (b === undefined) {
+      if (!/\.(tex|bib|sty|cls)$/.test(p) || (await this.fs.stat(p)) === null) return false;
+      const r = await this.fs.read(p);
+      if (this.buffers.has(p)) return false; // an overlapping check loaded it first
+      this.buffers.set(p, { path: p, diskText: r.text, text: r.text, stamp: r.stamp });
+      return true;
+    }
+    // our own save is writing this file; its result sets the new stamp
+    if (this.saving.has(p)) return false;
+    const disk = await this.fs.stat(p);
+    if (this.saving.has(p)) return false;
+    if (disk === null && b.stamp === null) return false; // still gone: already reported
+    const known = b.stamp ?? { mtimeMs: 0, hash: '' };
+    const action = decideExternalChange(known, disk, this.isDirty(p) && !this.goneUnedited(b));
+    if (action.kind === 'none') return false;
+    if (action.kind === 'deleted') {
+      this.prompter.notice(
+        `${p} was deleted or moved on disk.${action.dirty ? ' Your unsaved text is kept.' : ''}`,
+      );
+      if (action.dirty) delete b.textWhenGone;
+      else b.textWhenGone = b.text;
+      b.stamp = null;
+      b.diskText = '';
+      return false;
+    }
+    if (action.kind === 'reload') {
+      const before = b.text;
+      const r = await this.fs.read(p);
+      if (this.saving.has(p)) return false;
+      // typed while the file was being read: that is an unsaved edit now, so ask
+      if (b.text === before) {
+        b.text = r.text;
+        b.diskText = r.text;
+        b.stamp = r.stamp;
+        this.events.reloaded(p, r.text);
+        return true;
+      }
+    }
+    const open = this.prompting.get(p);
+    if (open !== undefined) {
+      await open; // a prompt for this file is already up; its answer covers this check too
+      return false;
+    }
+    const prompt = this.resolveConflict(b, false);
+    this.prompting.set(p, prompt);
+    try {
+      return (await prompt) === 'loaded-disk';
+    } finally {
+      this.prompting.delete(p);
+    }
   }
 }

@@ -55,6 +55,7 @@ import type {
 } from '../shell/types.js';
 import { newFilePath, planOpen } from './finder-open.js';
 import { ProjectRegistry } from './registry.js';
+import { isCompletePdf } from './reload.js';
 import { errorText } from '../shell/types.js';
 import { CommandRegistry } from './commands.js';
 import { CM_COMMANDS, SourceEditor } from './editor.js';
@@ -189,6 +190,8 @@ export class App {
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private outlineTimer: ReturnType<typeof setTimeout> | null = null;
   private compiling = false;
+  /** The PDF in the pane (absolute path and content hash), to notice when it changes on disk. */
+  private shownPdf = '';
   /** Recently opened files, newest first (recent.json, macOS only; older entries may be folders). */
   private recent: string[] = [];
   /** Serializes Finder open requests so overlapping events don't race openProject. */
@@ -1361,7 +1364,7 @@ export class App {
   }
 
   /** Show the root's PDF if one exists (with cached SyncTeX data); otherwise clear the pane. */
-  private async loadExistingPdf(): Promise<void> {
+  private async loadExistingPdf(changed = false): Promise<void> {
     const p = this.active;
     const root = this.root;
     if (p === null || root === '') return;
@@ -1370,44 +1373,55 @@ export class App {
       return;
     }
     const syn = await this.shell.cachedSynctex(p.info.root, root).catch(() => null);
-    if (this.active === p) await this.loadPdf(syn, false);
+    if (this.active === p) await this.loadPdf(syn, false, changed);
   }
 
   /**
    * React to the root's PDF changing on disk: drop it from the pane when it was
-   * deleted, show it when one appears. Skipped while compiling (compile loads it).
+   * deleted, show it when one appears or its content changed (compiled by another
+   * app). Skipped while compiling (compile loads it).
    */
   private async checkPdf(paths?: readonly string[]): Promise<void> {
     const p = this.active;
     if (p === null || this.root === '' || this.compiling) return;
     const pdfPath = pdfPathFor(this.root);
     if (paths !== undefined && !paths.includes('*') && !paths.includes(pdfPath)) return;
-    const exists = (await p.fs.stat(pdfPath).catch(() => null)) !== null;
-    if (this.active !== p) return;
+    const stamp = await p.fs.stat(pdfPath).catch(() => null);
+    if (this.active !== p || this.compiling || pdfPath !== pdfPathFor(this.root)) return;
+    const exists = stamp !== null;
     if (!exists && this.pdf.hasDocument()) {
       await this.pdf.clear(NO_PDF);
       this.setStatus(`${pdfPath} was deleted.`);
-    } else if (exists && !this.pdf.hasDocument()) {
-      await this.loadExistingPdf();
+    } else if (
+      exists &&
+      (!this.pdf.hasDocument() || this.shownPdf !== `${p.info.root}/${pdfPath} ${stamp.hash}`)
+    ) {
+      await this.loadExistingPdf(true);
     }
   }
 
-  private async loadPdf(synctexPath: string | null, select = true): Promise<void> {
+  /** `changed`: another app wrote the PDF, which may still be incomplete; its last write triggers another check. */
+  private async loadPdf(synctexPath: string | null, select = true, changed = false): Promise<void> {
     const p = this.active;
     if (p === null) return;
     const root = this.root;
     try {
+      // stamped before reading, so a write in between still counts as a change
+      const stamp = await p.fs.stat(pdfPathFor(root));
       const bytes = await p.fs.readBytes(pdfPathFor(root));
+      if (changed && !isCompletePdf(bytes)) return;
       const syn =
         synctexPath === null ? null : await this.shell.readSynctex(synctexPath).catch(() => null);
-      if (this.active !== p) return; // switched to another folder's tab meanwhile
+      if (this.active !== p || this.root !== root) return; // switched to another tab meanwhile
+      this.shownPdf = `${p.info.root}/${pdfPathFor(root)} ${stamp?.hash ?? ''}`;
       const dir = dirname(root);
       const base = dir === '.' ? p.info.root : `${p.info.root}/${dir}`;
       await this.pdf.load(bytes, syn, base, p.info.root);
       if (select && synctexPath !== null) this.selectRight('pdf');
       else if (this.rightView() === 'pdf') this.lock.rightChanged();
     } catch (e) {
-      notice(`Could not show the PDF: ${errorText(e)}`);
+      this.shownPdf = ''; // try again on the next change
+      if (!changed) notice(`Could not show the PDF: ${errorText(e)}`);
     }
   }
 

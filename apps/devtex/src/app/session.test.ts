@@ -190,6 +190,88 @@ describe('ProjectSession', () => {
     expect(session.buffers.get('new.tex')?.text).toBe('n');
   });
 
+  it('a clean file deleted and written again reloads without a prompt (Update015)', async () => {
+    const { session, fs, conflicts, notices, reloaded } = setup({ 'main.tex': ROOT });
+    await session.load();
+    fs.remove('main.tex');
+    await session.checkExternal(['main.tex']);
+    await session.checkExternal(); // still gone: reported once only
+    expect(notices).toHaveLength(1);
+    expect(session.dirtyPaths()).toEqual(['main.tex']); // the text now exists only here
+    fs.put('main.tex', 'rewritten');
+    await session.checkExternal(['main.tex']);
+    expect(conflicts).toEqual([]);
+    expect(reloaded).toEqual(['main.tex']);
+    expect(session.buffers.get('main.tex')?.text).toBe('rewritten');
+    expect(session.dirtyPaths()).toEqual([]);
+  });
+
+  it('edits made before or after a deletion still prompt when the file returns (Update015)', async () => {
+    for (const editFirst of [true, false]) {
+      const { session, fs, conflicts } = setup({ 'main.tex': ROOT }, ['keepMine']);
+      await session.load();
+      if (editFirst) session.setText('main.tex', 'mine');
+      fs.remove('main.tex');
+      await session.checkExternal(['main.tex']);
+      session.setText('main.tex', 'mine');
+      fs.put('main.tex', 'theirs');
+      await session.checkExternal(['main.tex']);
+      expect(conflicts).toEqual(['main.tex']);
+      expect(session.buffers.get('main.tex')?.text).toBe('mine');
+    }
+  });
+
+  it('text typed while a changed file is being read is not lost (Update015)', async () => {
+    const { session, fs, conflicts, reloaded } = setup({ 'main.tex': ROOT }, ['keepMine']);
+    await session.load();
+    fs.put('main.tex', 'theirs');
+    const read = fs.read.bind(fs);
+    fs.read = (p) => {
+      session.setText('main.tex', 'typed');
+      return read(p);
+    };
+    await session.checkExternal(['main.tex']);
+    expect(conflicts).toEqual(['main.tex']);
+    expect(reloaded).toEqual([]);
+    expect(session.buffers.get('main.tex')?.text).toBe('typed');
+  });
+
+  it('save all does not bring back a deleted file unless it was edited (Update015)', async () => {
+    const { session, fs } = setup({ 'main.tex': ROOT, 'ch/one.tex': '1' });
+    await session.load();
+    fs.remove('ch/one.tex');
+    await session.checkExternal(['ch/']);
+    await session.saveAll(); // Compile and Push do this
+    expect(fs.files.has('ch/one.tex')).toBe(false);
+    session.setText('ch/one.tex', 'edited');
+    await session.saveAll();
+    expect(fs.files.get('ch/one.tex')).toBe('edited');
+  });
+
+  it('a folder that went away reports the files in it (Update015)', async () => {
+    const { session, fs, notices } = setup({ 'main.tex': ROOT, 'ch/one.tex': '1', 'ch2.tex': '2' });
+    await session.load();
+    fs.remove('ch/one.tex');
+    await session.checkExternal(['ch/']);
+    expect(notices).toEqual(['ch/one.tex was deleted or moved on disk.']);
+  });
+
+  it('one unreadable file does not stop the others, and is reported once (Update015)', async () => {
+    const { session, fs, notices } = setup({ 'a.tex': 'a', 'b.tex': 'b' });
+    await session.load();
+    fs.put('a.tex', 'a2');
+    fs.put('b.tex', 'b2');
+    const read = fs.read.bind(fs);
+    fs.read = (p) => (p === 'a.tex' ? Promise.reject(new Error('denied')) : read(p));
+    await session.checkExternal();
+    await session.checkExternal();
+    expect(notices).toEqual(['Could not check a.tex for changes: denied']);
+    expect(session.buffers.get('b.tex')?.text).toBe('b2');
+    fs.read = read;
+    await session.checkExternal();
+    expect(session.buffers.get('a.tex')?.text).toBe('a2');
+  });
+
   it('loads a file made after the folder was loaded, once, whatever its type (New File…)', async () => {
     const { session, fs } = setup({ 'main.tex': ROOT });
     await session.load();

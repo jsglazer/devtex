@@ -78,6 +78,8 @@ export class PdfPane {
   private task: pdfjs.PDFDocumentLoadingTask | null = null;
   /** Incremented per render so an older, slower render stops early. */
   private generation = 0;
+  /** Incremented per load or clear so an older, slower load is dropped. */
+  private loadSeq = 0;
   private marker: { page: number; x: number; y: number; rect: Rect | null } | null = null;
 
   async load(
@@ -86,15 +88,32 @@ export class PdfPane {
     baseDirAbs: string,
     projectRootAbs: string,
   ): Promise<void> {
+    const seq = ++this.loadSeq;
+    const task = pdfjs.getDocument({ data: bytes });
+    let doc: pdfjs.PDFDocumentProxy;
+    let synctex: SyncTexData | null;
+    try {
+      // the previous document stays up until the new one has been read
+      doc = await task.promise;
+      synctex = synctexBytes ? parseSyncTex(decodeSyncTex(synctexBytes)) : null;
+    } catch (e) {
+      await task.destroy();
+      throw e;
+    }
+    if (seq !== this.loadSeq) {
+      await task.destroy(); // a newer load or clear() took over
+      return;
+    }
+    const previous = this.task;
+    this.generation++; // stops page renders of the previous document
     this.baseDir = baseDirAbs;
     this.projectRoot = projectRootAbs;
-    this.synctex = synctexBytes ? parseSyncTex(decodeSyncTex(synctexBytes)) : null;
-    await this.task?.destroy(); // frees the previous document in the pdf.js worker
-    this.doc = null;
-    this.task = pdfjs.getDocument({ data: bytes });
-    this.doc = await this.task.promise;
+    this.synctex = synctex;
+    this.task = task;
+    this.doc = doc;
     this.marker = null;
     this.sizes = [];
+    await previous?.destroy(); // frees the previous document in the pdf.js worker
     await this.render();
   }
 
@@ -119,6 +138,7 @@ export class PdfPane {
   /** Drop the document (e.g. the PDF was deleted on disk) and show an empty-state note. */
   async clear(message: string): Promise<void> {
     this.generation++;
+    this.loadSeq++;
     this.visibleObserver.disconnect();
     const task = this.task;
     this.task = null;

@@ -178,7 +178,7 @@ export function conflictDialog(path: string, diff: DiffLine[]): Promise<Conflict
     el(
       'p',
       {},
-      `${path} changed on disk (Obsidian or Obsidian Sync) while you have unsaved edits. DevTex has not overwritten anything.`,
+      `${path} changed on disk (another app or a sync service) while you have unsaved edits. DevTex has not overwritten anything.`,
     ),
     toggle,
     pre,

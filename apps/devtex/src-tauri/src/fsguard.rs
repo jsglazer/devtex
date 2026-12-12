@@ -128,6 +128,8 @@ impl FileStore for StdFileStore {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // the folder may have been moved or deleted while the file was being edited
+        fs::create_dir_all(dir)?;
         let tmp = dir.join(format!(".{name}.devtex-tmp"));
         {
             let mut f = fs::File::create(&tmp)?;
@@ -301,6 +303,14 @@ mod tests {
             other => panic!("expected conflict, got {other:?}"),
         }
         assert_eq!(fs::read_to_string(&f).unwrap(), "edited in obsidian");
+    }
+
+    #[test]
+    fn save_recreates_a_folder_that_was_removed() {
+        let d = tempdir().unwrap();
+        let p = d.path().join("ch/one.tex");
+        save_guarded(&StdFileStore, &p, "kept", None).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "kept");
     }
 
     #[test]
