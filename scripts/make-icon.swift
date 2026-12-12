@@ -1,4 +1,4 @@
-// make-icon.swift: draws the DevTex app icon with CoreGraphics, in the style of PDF Markup's.
+// make-icon.swift: draws the DevTex app icon with CoreGraphics, in the style of DevPDF's.
 //
 //   swift scripts/make-icon.swift <out-dir>     writes mac-1024.png and ios-1024.png
 //
