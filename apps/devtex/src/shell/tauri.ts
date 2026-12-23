@@ -189,6 +189,8 @@ export const tauriShell: Shell = {
       : [],
   printPage: () => call<void>('print_page'),
   printPdf: (bytes, name) => call<void>('print_pdf', { data: toBase64(bytes), name }),
+  newFile: (dir) =>
+    call<{ path: string; created: boolean } | null>('new_file', { dir: dir ?? null }),
   pickFiles: async (dir) => {
     if ((await platformInfo()).os !== 'macos') return null;
     // one native panel for files and folders (the dialog plugin offers one or the other)

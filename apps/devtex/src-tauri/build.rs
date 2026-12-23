@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "open_project",
     "close_project",
     "pick_open_paths",
+    "new_file",
     "list_files",
     "read_file",
     "read_bytes",

@@ -84,6 +84,9 @@ build_xcode() {
 
 build_tauri() {
   local appdir="$PROJ_DIR/$TAURI_APP_REL"
+  # rustup's bin folder isn't on PATH in every shell (e.g. when /upgrade runs this), and tauri needs cargo.
+  command -v cargo >/dev/null 2>&1 || export PATH="$HOME/.cargo/bin:$PATH"
+  command -v cargo >/dev/null 2>&1 || { echo "ERROR: cargo not found on PATH or in ~/.cargo/bin — install Rust (rustup) first" >&2; exit 1; }
   [[ -d "$PROJ_DIR/node_modules" ]] || { echo "==> pnpm install"; ( cd "$PROJ_DIR" && pnpm install --frozen-lockfile >>"$LOG" 2>&1 ); }
   echo "==> tauri ios build ($CONFIG, export-method debugging)..."
   ( cd "$appdir" && APPLE_DEVELOPMENT_TEAM="$TEAM" pnpm tauri ios build --export-method debugging ) >"$LOG" 2>&1 || { tail -30 "$LOG" >&2; echo "ERROR: tauri ios build failed — see $LOG" >&2; exit 1; }

@@ -131,6 +131,7 @@ export const DEFAULT_KEYMAP: KeyBinding[] = [
   { key: 'Mod-i', command: 'format.italic' },
   { key: 'Mod-Shift-t', command: 'format.texttt' },
   { key: 'Mod-s', command: 'file.save' },
+  { key: 'Mod-n', command: 'file.new' }, // Update014
   { key: 'Mod-o', command: 'file.openFile' },
   { key: 'Mod-Shift-o', command: 'file.openRecent' },
   // Update012: ⌘P prints, ⌘W closes the tab (not the window), Go to File… on ⌥⌘O

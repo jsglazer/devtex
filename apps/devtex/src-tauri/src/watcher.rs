@@ -6,6 +6,15 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::fsguard::FileStore;
+
+fn posix(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// Keep only project files that matter to the editor, deduplicated and sorted.
 pub fn relevant_changes(root: &Path, paths: &[PathBuf]) -> Vec<String> {
     let mut out: Vec<String> = paths
@@ -20,13 +29,43 @@ pub fn relevant_changes(root: &Path, paths: &[PathBuf]) -> Vec<String> {
                 .unwrap_or(true)
         })
         .filter_map(|p| p.strip_prefix(root).ok())
-        .map(|r| {
-            r.components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/")
-        })
+        .map(posix)
         .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Project files affected by whole folders that were added, renamed or
+/// removed: macOS reports only the folder. Files in an existing folder are
+/// listed; a path that is gone is sent as `<path>/`, and the frontend matches
+/// it against the files it has open. Skips what `FileStore::list` skips.
+pub fn folder_changes(root: &Path, paths: &[PathBuf], store: &dyn FileStore) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in paths {
+        let Some(rel) = p.strip_prefix(root).ok().map(posix) else {
+            continue;
+        };
+        if rel.is_empty()
+            || crate::fsguard::is_project_file(p)
+            || rel
+                .split('/')
+                .any(|c| c.starts_with('.') || c == "node_modules")
+        {
+            continue;
+        }
+        if p.is_dir() {
+            let files = store.list(p).unwrap_or_default();
+            out.extend(
+                files
+                    .iter()
+                    .filter_map(|f| f.strip_prefix(root).ok())
+                    .map(posix),
+            );
+        } else if !p.exists() {
+            out.push(format!("{rel}/"));
+        }
+    }
     out.sort();
     out.dedup();
     out
@@ -83,7 +122,12 @@ pub mod mac {
             match res {
                 Ok(DebouncedEventBatch::Events(events)) => {
                     let paths: Vec<_> = events.into_iter().map(|e| e.path).collect();
-                    let changed = super::relevant_changes(&root_for_cb, &paths);
+                    let mut changed = super::relevant_changes(&root_for_cb, &paths);
+                    changed.extend(super::folder_changes(
+                        &root_for_cb,
+                        &paths,
+                        &crate::fsguard::StdFileStore,
+                    ));
                     if !changed.is_empty() {
                         let _ = app.emit(
                             EVENT,
@@ -205,6 +249,33 @@ mod tests {
         assert_eq!(
             relevant_changes(root, &paths),
             vec!["ch/one.tex", "main.pdf", "main.tex"]
+        );
+    }
+
+    #[test]
+    fn folder_changes_list_new_folders_and_mark_missing_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("new/sub")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for f in ["new/a.tex", "new/sub/b.bib", "new/notes.md", ".git/x.tex"] {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        let paths: Vec<_> = [
+            "",
+            "new",
+            "old",
+            ".git",
+            "node_modules",
+            "main.tex",
+            "new/notes.md",
+        ]
+        .iter()
+        .map(|p| root.join(p))
+        .collect();
+        assert_eq!(
+            folder_changes(&root, &paths, &crate::fsguard::StdFileStore),
+            vec!["new/a.tex", "new/sub/b.bib", "old/"]
         );
     }
 

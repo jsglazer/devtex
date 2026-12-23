@@ -60,11 +60,11 @@ import {
   bookmarks,
   flagLines,
   gutterRightClick,
-  minimalChange,
   setFlags,
   toggleFlag,
   type BookmarkStore,
 } from './bookmarks.js';
+import { reloadSpec } from './reload.js';
 
 export interface EditorHost {
   /** Remembered bookmark lines of every file. */
@@ -305,14 +305,15 @@ export class SourceEditor {
       this.states.delete(path);
       return;
     }
-    const head = Math.min(this.view.state.selection.main.head, text.length);
+    const folded = this.preambleHidden();
     this.suppress = true;
-    this.view.dispatch({
-      changes: minimalChange(this.view.state.doc.toString(), text),
-      selection: { anchor: head },
-    });
-    this.rememberFlags();
-    this.suppress = false;
+    try {
+      this.view.dispatch(reloadSpec(this.view.state, text));
+      if (folded && !this.preambleHidden()) this.togglePreamble();
+      this.rememberFlags();
+    } finally {
+      this.suppress = false;
+    }
   }
 
   goTo(line: number, flash = true): void {

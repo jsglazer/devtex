@@ -127,6 +127,7 @@ pub fn menu_spec() -> Vec<Submenu> {
         Submenu {
             title: "File",
             items: vec![
+                cmd("file.new", "New File…", Some("CmdOrCtrl+N")),
                 // Open File… takes files and folders (pick_open_paths)
                 cmd("file.openFile", "Open File…", Some("CmdOrCtrl+O")),
                 cmd(
@@ -696,6 +697,16 @@ mod tests {
         assert_eq!(accel_of("format.emph"), Some(None));
         assert!(is_system_accelerator("cmdorctrl+q"));
         assert!(!is_system_accelerator("CmdOrCtrl+Shift+B"));
+    }
+
+    #[test]
+    fn update014_new_file_heads_the_file_menu() {
+        let menu = menu_spec();
+        let file = menu.iter().find(|m| m.title == "File").unwrap();
+        assert_eq!(
+            file.items[0],
+            cmd("file.new", "New File…", Some("CmdOrCtrl+N"))
+        );
     }
 
     #[test]
