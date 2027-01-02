@@ -24,6 +24,6 @@
     "@codemirror/view": "6.44.5",
     "@lezer/highlight": "1.2.5",
     "esbuild": "0.28.2",
-    "obsidian": "1.14.4"
+    "obsidian": "1.16.0"
   }
 }
